@@ -8,6 +8,7 @@ object Roles {
     const val COORDINATOR = "CARE_COORDINATOR"
     const val WORKER = "SUPPORT_WORKER"
     const val REVIEWER = "SAFEGUARDING_REVIEWER"
+    val ALL = setOf(RESIDENT, COORDINATOR, WORKER, REVIEWER)
 
     fun displayName(role: String): String = when (role) {
         RESIDENT -> "Resident / Carer"
