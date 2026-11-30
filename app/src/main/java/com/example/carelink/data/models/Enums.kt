@@ -80,6 +80,7 @@ object AuditAction {
     const val VISIT_COMPLETED = "VISIT_COMPLETED"
     const val REQUEST_VERIFIED = "REQUEST_VERIFIED"
     const val REQUEST_ESCALATED = "REQUEST_ESCALATED"
+    const val REQUEST_CLOSED = "REQUEST_CLOSED"
 }
 
 object EscalationReason {
