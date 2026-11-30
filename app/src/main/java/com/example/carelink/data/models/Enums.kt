@@ -26,6 +26,9 @@ object RequestStatus {
     const val VISIT_COMPLETED = "VISIT_COMPLETED"
     const val VERIFIED = "VERIFIED"
     const val ESCALATED = "ESCALATED"
+    // escalated case handed to another service (social care, police, NHS);
+    // no further CareLink visits
+    const val CLOSED = "CLOSED"
 
     // order shown by the timeline component
     val TIMELINE_ORDER = listOf(SUBMITTED, UNDER_REVIEW, ASSIGNED, VISIT_COMPLETED, VERIFIED)
@@ -38,6 +41,7 @@ object RequestStatus {
         VISIT_COMPLETED -> "Visit Completed"
         VERIFIED -> "Verified"
         ESCALATED -> "Escalated"
+        CLOSED -> "Closed"
         else -> status
     }
 }
