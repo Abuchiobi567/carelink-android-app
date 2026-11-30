@@ -1,0 +1,195 @@
+-- Server-side checks for the CareLink workflow and row-level security.
+-- Run with: supabase test db
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(32);
+
+-- ---------------------------------------------------------------- users
+-- signing up creates a RESIDENT profile; staff roles are then granted by
+-- an admin (here: the test, running as postgres)
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('11111111-1111-1111-1111-111111111111', 'resident@carelink.test',  '{"full_name":"Margaret Thompson"}'),
+  ('22222222-2222-2222-2222-222222222222', 'resident2@carelink.test', '{"full_name":"Robert Davies"}'),
+  ('33333333-3333-3333-3333-333333333333', 'coordinator@carelink.test', '{"full_name":"Coordinator Demo"}'),
+  ('44444444-4444-4444-4444-444444444444', 'worker@carelink.test',    '{"full_name":"Worker Demo"}'),
+  ('55555555-5555-5555-5555-555555555555', 'worker2@carelink.test',   '{"full_name":"Jane Foster"}'),
+  ('66666666-6666-6666-6666-666666666666', 'reviewer@carelink.test',  '{"full_name":"Reviewer Demo"}');
+
+select is(
+  (select count(*)::int from public.profiles where role = 'RESIDENT'), 6,
+  'every sign-up starts as a resident'
+);
+
+update public.profiles set role = 'CARE_COORDINATOR'      where id = '33333333-3333-3333-3333-333333333333';
+update public.profiles set role = 'SUPPORT_WORKER'        where id in ('44444444-4444-4444-4444-444444444444', '55555555-5555-5555-5555-555555555555');
+update public.profiles set role = 'SAFEGUARDING_REVIEWER' where id = '66666666-6666-6666-6666-666666666666';
+
+-- ------------------------------------------------------- resident drafts
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+
+insert into public.welfare_requests (resident_id) values ('11111111-1111-1111-1111-111111111111');
+select id as rid from public.welfare_requests \gset
+
+select throws_ok(
+  $$insert into public.welfare_requests (resident_id, status) values ('11111111-1111-1111-1111-111111111111', 'SUBMITTED')$$,
+  '42501', null, 'residents can only create drafts'
+);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''SUBMIT'')',
+  '23514', null, 'an empty draft cannot be submitted'
+);
+select throws_ok(
+  'update public.welfare_requests set status = ''VERIFIED'' where id = ' || :rid,
+  '42501', null, 'status cannot be changed with a direct update'
+);
+
+update public.welfare_requests
+   set title = 'Father not answering calls', description = 'No answer for two days.',
+       address = '12 Elm Street, Northampton', category = 'Missed contact'
+ where id = :rid;
+
+select is(
+  (public.transition_request(:rid, 'SUBMIT')).status, 'SUBMITTED'::public.request_status,
+  'resident submits a complete draft'
+);
+select is(
+  (select count(*)::int from public.welfare_requests
+    where id = :rid and title = 'Father not answering calls'), 1,
+  'resident still reads their own request'
+);
+-- RLS hides a submitted row from the resident's UPDATE, so this changes nothing
+update public.welfare_requests set title = 'changed after submit' where id = :rid;
+select is(
+  (select title from public.welfare_requests where id = :rid), 'Father not answering calls',
+  'a submitted request cannot be edited by the resident'
+);
+
+-- ------------------------------------------------------------ visibility
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+select is((select count(*)::int from public.welfare_requests), 0, 'another resident sees nothing');
+
+select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+select is((select count(*)::int from public.welfare_requests), 0, 'a worker sees no unassigned requests');
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''ASSIGN'', ''{"worker_id":"44444444-4444-4444-4444-444444444444","deadline":"2099-01-01T00:00:00Z"}'')',
+  '42501', null, 'a worker cannot assign'
+);
+
+-- ------------------------------------------------------------ assignment
+select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
+select is((select count(*)::int from public.welfare_requests), 1, 'the coordinator sees the submitted request');
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''ASSIGN'', ''{"worker_id":"44444444-4444-4444-4444-444444444444","deadline":"2000-01-01T00:00:00Z"}'')',
+  '23514', null, 'the deadline must be in the future'
+);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''ASSIGN'', ''{"worker_id":"11111111-1111-1111-1111-111111111111","deadline":"2099-01-01T00:00:00Z"}'')',
+  '23514', null, 'only a support worker can be assigned'
+);
+select is(
+  (public.transition_request(:rid, 'ASSIGN',
+    '{"worker_id":"44444444-4444-4444-4444-444444444444","deadline":"2099-01-01T00:00:00Z","priority":"HIGH","internal_notes":"Spare key at No. 14"}')).status,
+  'ASSIGNED'::public.request_status,
+  'the coordinator assigns a worker'
+);
+
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+select is((select count(*)::int from public.request_internal), 0, 'residents cannot read internal notes');
+
+-- ----------------------------------------------------------------- visit
+select set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555555","role":"authenticated"}', true);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''COMPLETE_VISIT'', ''{"outcome_notes":"done"}'')',
+  '42501', null, 'another worker cannot complete the visit'
+);
+
+select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+select is(
+  (select internal_notes from public.request_internal where request_id = :rid), 'Spare key at No. 14',
+  'the assigned worker reads the coordinator notes'
+);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''COMPLETE_VISIT'', ''{"outcome_notes":"   "}'')',
+  '23514', null, 'outcome notes are required'
+);
+select is(
+  (public.transition_request(:rid, 'COMPLETE_VISIT', '{"outcome_notes":"Arthur was well, phone was unplugged."}')).status,
+  'VISIT_COMPLETED'::public.request_status,
+  'the assigned worker completes the visit'
+);
+
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+select is((select count(*)::int from public.visits), 0, 'residents cannot read staff visit notes');
+
+-- ------------------------------------------------ escalation and re-visit
+select set_config('request.jwt.claims', '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', true);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''ESCALATE'', ''{}'')',
+  '23514', null, 'escalation needs a reason'
+);
+select is(
+  (public.transition_request(:rid, 'ESCALATE',
+    '{"reason":"Medical concern","notes":"Unsure about medication","resident_summary":"We are arranging a follow-up visit."}')).status,
+  'ESCALATED'::public.request_status,
+  'the reviewer escalates'
+);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''VERIFY'')',
+  '55000', null, 'an escalated request cannot be verified directly'
+);
+
+select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
+select is(
+  (public.transition_request(:rid, 'REASSIGN',
+    '{"worker_id":"44444444-4444-4444-4444-444444444444","deadline":"2099-02-01T00:00:00Z"}')).status,
+  'ASSIGNED'::public.request_status,
+  'the coordinator sends an escalated case back for a re-visit'
+);
+
+select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+select lives_ok(
+  'select public.transition_request(' || :rid || ', ''COMPLETE_VISIT'', ''{"outcome_notes":"Medication sorted with the district nurse."}'')',
+  'the worker completes the re-visit'
+);
+
+select set_config('request.jwt.claims', '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', true);
+select is(
+  (public.transition_request(:rid, 'VERIFY')).status, 'VERIFIED'::public.request_status,
+  'the reviewer verifies the re-visit'
+);
+
+select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''CLOSE'', ''{"reason":"x"}'')',
+  '55000', null, 'a verified request is final'
+);
+select is(
+  (select array_agg(action order by id) from public.audit_log where request_id = :rid),
+  array['SUBMIT', 'ASSIGN', 'COMPLETE_VISIT', 'ESCALATE', 'REASSIGN', 'COMPLETE_VISIT', 'VERIFY'],
+  'every step is in the audit log, in order'
+);
+
+-- ----------------------------------------------------- roles and audit log
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+select throws_ok(
+  $$update public.profiles set role = 'CARE_COORDINATOR' where id = '11111111-1111-1111-1111-111111111111'$$,
+  '42501', null, 'users cannot change their own role'
+);
+select is((select count(*)::int from public.audit_log), 0, 'residents cannot read the audit log');
+
+reset role;
+select throws_ok(
+  'delete from public.audit_log',
+  'P0001', 'audit_log is append-only', 'not even the owner can delete audit rows'
+);
+
+set local role anon;
+select throws_ok(
+  'select public.transition_request(' || :rid || ', ''VERIFY'')',
+  '42501', null, 'signed-out callers cannot run the workflow'
+);
+
+reset role;
+select * from finish();
+rollback;

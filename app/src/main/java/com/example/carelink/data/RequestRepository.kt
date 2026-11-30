@@ -5,6 +5,7 @@ import android.database.Cursor
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.domain.WorkflowAction
 
 // CRUD for welfare requests. Filtering and sorting is done in SQL so the
 // indexes we set up in CareLinkDatabase actually get used.
@@ -96,16 +97,15 @@ class RequestRepository(private val database: CareLinkDatabase) {
         v.put(CareLinkDatabase.COL_REQ_WORKER_ID, workerId)
         v.put(CareLinkDatabase.COL_REQ_INTERNAL_NOTES, internalNotes.trim())
         v.put(CareLinkDatabase.COL_REQ_UPDATED, now)
-        // allow assigning from either submitted or under_review
+        // new requests (ASSIGN) and escalated ones sent back for a re-visit
+        // (REASSIGN); the allowed statuses come from RequestWorkflow
+        val fromStatuses = (WorkflowAction.ASSIGN.from + WorkflowAction.REASSIGN.from).toList()
+        val placeholders = fromStatuses.joinToString(", ") { "?" }
         val rows = db.update(
             CareLinkDatabase.TABLE_REQUESTS, v,
             "${CareLinkDatabase.COL_REQ_ID} = ? AND " +
-                "${CareLinkDatabase.COL_REQ_STATUS} IN (?, ?)",
-            arrayOf(
-                requestId.toString(),
-                RequestStatus.SUBMITTED,
-                RequestStatus.UNDER_REVIEW
-            )
+                "${CareLinkDatabase.COL_REQ_STATUS} IN ($placeholders)",
+            (listOf(requestId.toString()) + fromStatuses).toTypedArray()
         )
         return rows > 0
     }

@@ -52,6 +52,7 @@ import com.example.carelink.data.models.User
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
+import com.example.carelink.domain.WorkflowAction
 import com.example.carelink.ui.components.WorkerDropdown
 import com.example.carelink.util.MILLIS_PER_DAY
 
@@ -237,8 +238,9 @@ private fun openRequest(
     onAssignSingle: (Long) -> Unit,
     onOpenDetail: (Long) -> Unit
 ) {
-    val assignable = req.status == RequestStatus.SUBMITTED ||
-        req.status == RequestStatus.UNDER_REVIEW
+    // escalated cases open the assign screen too, to send them back for a re-visit
+    val assignable = req.status in WorkflowAction.ASSIGN.from ||
+        req.status in WorkflowAction.REASSIGN.from
     if (assignable) onAssignSingle(req.id) else onOpenDetail(req.id)
 }
 
@@ -264,8 +266,8 @@ private fun InboxRow(
     onToggleSelect: () -> Unit,
     onOpen: () -> Unit
 ) {
-    val assignable = req.status == RequestStatus.SUBMITTED ||
-        req.status == RequestStatus.UNDER_REVIEW
+    // bulk assign covers new requests only; re-visits are assigned one at a time
+    val assignable = req.status in WorkflowAction.ASSIGN.from
     val canSelect = selectMode && assignable
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (selectMode) {

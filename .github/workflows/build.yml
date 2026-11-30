@@ -39,3 +39,19 @@ jobs:
         with:
           name: carelink-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Apply migrations to a local Postgres
+        run: supabase db start
+
+      - name: Workflow and row-level security tests
+        run: supabase test db
