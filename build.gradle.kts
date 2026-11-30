@@ -1,5 +1,5 @@
-// Top-level build file. Plugin versions are declared here and applied in app/build.gradle.kts.
+// Top-level build file. Plugin versions live in gradle/libs.versions.toml.
 plugins {
-    id("com.android.application") version "8.2.2" apply false
-    id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.compose) apply false
 }
