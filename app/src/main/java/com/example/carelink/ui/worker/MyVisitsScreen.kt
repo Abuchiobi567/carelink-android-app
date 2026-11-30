@@ -15,36 +15,31 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.SessionManager
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun MyVisitsScreen(
-    requestRepository: RequestRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
     onOpenVisit: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
-    val workerId = sessionManager.getUserId()
     var visits by remember { mutableStateOf<List<WelfareRequest>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshTick) {
-        visits = withContext(Dispatchers.IO) { requestRepository.findAssignedToWorker(workerId) }
+        visits = repository.findMyVisits()
     }
 
     Column(

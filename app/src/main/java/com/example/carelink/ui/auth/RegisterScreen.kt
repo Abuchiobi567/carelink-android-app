@@ -16,12 +16,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,19 +30,18 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
 import com.example.carelink.data.SessionManager
-import com.example.carelink.data.UserRepository
-import com.example.carelink.data.models.AuditAction
-import com.example.carelink.data.models.Roles
+import com.example.carelink.data.auth.AuthRepository
+import com.example.carelink.data.auth.AuthResult
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // only Resident/Carer accounts can self-register here.
 // staff accounts are seeded by CareLinkDatabase.onCreate.
 @Composable
 fun RegisterScreen(
-    userRepository: UserRepository,
+    authRepository: AuthRepository,
     sessionManager: SessionManager,
-    auditRepository: AuditRepository,
     onRegistered: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -53,6 +50,7 @@ fun RegisterScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var registering by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -140,29 +138,27 @@ fun RegisterScreen(
                     errorMessage = validation
                     return@Button
                 }
+                if (registering) return@Button
+                registering = true
                 scope.launch {
-                    val newUserId = withContext(Dispatchers.IO) {
-                        userRepository.register(
-                            name = name,
-                            email = email,
-                            password = password,
-                            role = Roles.RESIDENT
-                        )
+                    val result = withContext(Dispatchers.IO) {
+                        authRepository.register(name = name, email = email, password = password)
                     }
-                    if (newUserId == -1L) {
-                        errorMessage = "An account with that email already exists"
-                        return@launch
+                    registering = false
+                    when (result) {
+                        is AuthResult.Failure -> errorMessage = result.message
+                        is AuthResult.Success -> {
+                            val user = result.user
+                            sessionManager.saveSession(user.id, user.role)
+                            onRegistered()
+                        }
                     }
-                    withContext(Dispatchers.IO) {
-                        sessionManager.saveSession(newUserId, Roles.RESIDENT)
-                        auditRepository.log(actorUserId = newUserId, action = AuditAction.REGISTER)
-                    }
-                    onRegistered()
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !registering
         ) {
-            Text("Create account")
+            Text(if (registering) "Creating account..." else "Create account")
         }
 
         Spacer(modifier = Modifier.height(8.dp))

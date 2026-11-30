@@ -28,8 +28,10 @@ import com.example.carelink.data.models.RequestStatus
 fun StatusTimeline(currentStatus: String) {
     val steps = RequestStatus.TIMELINE_ORDER
     val currentIndex = steps.indexOf(currentStatus)
-    // ESCALATED is a side branch - treat it as "visit completed" for the progress bar
-    val effectiveIndex = if (currentStatus == RequestStatus.ESCALATED) {
+    // ESCALATED and CLOSED are a side branch - treat them as "visit completed"
+    // for the progress bar and label them underneath
+    val sideBranch = currentStatus == RequestStatus.ESCALATED || currentStatus == RequestStatus.CLOSED
+    val effectiveIndex = if (sideBranch) {
         steps.indexOf(RequestStatus.VISIT_COMPLETED)
     } else {
         currentIndex
@@ -71,19 +73,21 @@ fun StatusTimeline(currentStatus: String) {
             }
         }
 
-        if (currentStatus == RequestStatus.ESCALATED) {
+        if (sideBranch) {
+            val closed = currentStatus == RequestStatus.CLOSED
+            val markColor = if (closed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
+                        .background(markColor)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Escalated",
-                    color = MaterialTheme.colorScheme.error,
+                    text = if (closed) "Escalated, then closed: referred to another service" else "Escalated",
+                    color = markColor,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelMedium
                 )

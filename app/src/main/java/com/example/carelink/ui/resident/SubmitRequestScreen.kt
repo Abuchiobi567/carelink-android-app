@@ -19,34 +19,31 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.SessionManager
-import com.example.carelink.data.models.AuditAction
 import com.example.carelink.data.models.ConcernCategory
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.util.NotificationsHelper
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.example.carelink.domain.Actor
+import com.example.carelink.domain.RequestWorkflow
+import com.example.carelink.domain.WorkflowAction
 
 @Composable
 fun SubmitRequestScreen(
     requestId: Long,
-    requestRepository: RequestRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
+    actor: Actor,
     onSubmitted: () -> Unit,
     onDeleted: () -> Unit,
     onBack: () -> Unit
@@ -65,14 +62,15 @@ fun SubmitRequestScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestId) {
-        val req = withContext(Dispatchers.IO) { requestRepository.findById(requestId) }
+        val req = repository.findById(requestId)
         if (req != null) {
             title = req.title
             description = req.description
             category = if (req.category.isBlank()) ConcernCategory.ROUTINE else req.category
             address = req.address
             notes = req.notes
-            isStillDraft = req.status == RequestStatus.DRAFT
+            // only the owner can edit and submit, and only while it is a draft
+            isStillDraft = RequestWorkflow.can(actor, req, WorkflowAction.SUBMIT)
         }
         loaded = true
     }
@@ -201,25 +199,8 @@ fun SubmitRequestScreen(
                         statusMessage = null
                         errorMessage = null
                         scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                requestRepository.updateDraftFields(
-                                    requestId = requestId,
-                                    title = title,
-                                    description = description,
-                                    category = category,
-                                    address = address,
-                                    notes = notes,
-                                    now = System.currentTimeMillis()
-                                )
-                            }
+                            val ok = repository.updateDraft(requestId, title, description, category, address, notes)
                             if (ok) {
-                                withContext(Dispatchers.IO) {
-                                    auditRepository.log(
-                                        actorUserId = sessionManager.getUserId(),
-                                        action = AuditAction.DRAFT_UPDATED,
-                                        targetRequestId = requestId
-                                    )
-                                }
                                 statusMessage = "Draft saved"
                             } else {
                                 errorMessage = "Could not save draft"
@@ -240,37 +221,15 @@ fun SubmitRequestScreen(
                             return@Button
                         }
                         scope.launch {
-                            val saveOk = withContext(Dispatchers.IO) {
-                                requestRepository.updateDraftFields(
-                                    requestId = requestId,
-                                    title = title,
-                                    description = description,
-                                    category = category,
-                                    address = address,
-                                    notes = notes,
-                                    now = System.currentTimeMillis()
-                                )
-                            }
+                            val saveOk = repository.updateDraft(requestId, title, description, category, address, notes)
                             if (!saveOk) {
                                 errorMessage = "Could not save your changes"
                                 return@launch
                             }
-                            val submitOk = withContext(Dispatchers.IO) {
-                                requestRepository.submit(
-                                    requestId = requestId,
-                                    now = System.currentTimeMillis()
-                                )
-                            }
+                            val submitOk = repository.submit(requestId)
                             if (!submitOk) {
                                 errorMessage = "Could not submit this request"
                                 return@launch
-                            }
-                            withContext(Dispatchers.IO) {
-                                auditRepository.log(
-                                    actorUserId = sessionManager.getUserId(),
-                                    action = AuditAction.REQUEST_SUBMITTED,
-                                    targetRequestId = requestId
-                                )
                             }
                             NotificationsHelper.sendSubmissionConfirmation(context, title)
                             onSubmitted()
@@ -287,15 +246,8 @@ fun SubmitRequestScreen(
             TextButton(
                 onClick = {
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { requestRepository.deleteDraft(requestId) }
+                        val ok = repository.deleteDraft(requestId)
                         if (ok) {
-                            withContext(Dispatchers.IO) {
-                                auditRepository.log(
-                                    actorUserId = sessionManager.getUserId(),
-                                    action = AuditAction.DRAFT_DELETED,
-                                    targetRequestId = requestId
-                                )
-                            }
                             onDeleted()
                         } else {
                             errorMessage = "Could not delete this draft"

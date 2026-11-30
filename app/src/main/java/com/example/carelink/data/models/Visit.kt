@@ -4,7 +4,7 @@ package com.example.carelink.data.models
 data class Visit(
     val id: Long = 0,
     val requestId: Long,
-    val workerId: Long,
+    val workerId: String,
     val outcomeNotes: String,
     // null if the worker didn't use the optional visit timer
     val startedAt: Long? = null,

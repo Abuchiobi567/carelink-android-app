@@ -17,8 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.domain.RequestWorkflow
 
 // list item used by the resident home and the coordinator inbox
 @Composable
@@ -65,8 +65,8 @@ fun RequestRow(
                 )
             }
 
-            // only show the deadline pill once a deadline has actually been set
-            if (request.deadlineMillis != null && request.status != RequestStatus.VERIFIED) {
+            // only show the deadline pill once a deadline is set and the case is still open
+            if (request.deadlineMillis != null && request.status !in RequestWorkflow.TERMINAL) {
                 Spacer(modifier = Modifier.height(8.dp))
                 DeadlineChip(deadlineMillis = request.deadlineMillis)
             }

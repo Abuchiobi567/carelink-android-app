@@ -5,7 +5,7 @@ package com.example.carelink.data.models
 data class Review(
     val id: Long = 0,
     val requestId: Long,
-    val reviewerId: Long,
+    val reviewerId: String,
     val decision: String,
     val reason: String,
     val reviewedAt: Long

@@ -10,17 +10,30 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.example.carelink.data.remote.SupabaseProvider
 import com.example.carelink.nav.AppNavigation
 import com.example.carelink.ui.theme.CareLinkTheme
 
@@ -66,12 +79,40 @@ class MainActivity : ComponentActivity() {
                 // status bar, navigation bar and keyboard
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                        AppNavigation(
-                            onThemeChanged = { newOverride -> darkOverride = newOverride }
-                        )
+                        if (!SupabaseProvider.isConfigured) {
+                            SetupRequired()
+                        } else {
+                            // server errors (offline, a rule the server enforced)
+                            // show here instead of failing silently
+                            val snackbar = remember { SnackbarHostState() }
+                            LaunchedEffect(Unit) {
+                                app.repository.errors.collect { snackbar.showSnackbar(it) }
+                            }
+                            AppNavigation(
+                                onThemeChanged = { newOverride -> darkOverride = newOverride }
+                            )
+                            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+// shown by builds whose local.properties doesn't name a Supabase project
+@Composable
+private fun SetupRequired() {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("CareLink isn't connected to a server", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Add supabase.url and supabase.publishableKey to local.properties and rebuild. " +
+                "See the Supabase section of the README.",
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }

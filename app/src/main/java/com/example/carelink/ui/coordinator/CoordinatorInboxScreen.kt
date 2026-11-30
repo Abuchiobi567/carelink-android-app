@@ -26,41 +26,36 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.SessionManager
-import com.example.carelink.data.UserRepository
-import com.example.carelink.data.models.AuditAction
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
-import com.example.carelink.data.models.Roles
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
+import com.example.carelink.domain.Actor
+import com.example.carelink.domain.RequestWorkflow
+import com.example.carelink.domain.WorkflowAction
+import com.example.carelink.domain.snapshot
 import com.example.carelink.ui.components.WorkerDropdown
 import com.example.carelink.util.MILLIS_PER_DAY
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun CoordinatorInboxScreen(
-    requestRepository: RequestRepository,
-    userRepository: UserRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
+    actor: Actor,
     onAssignSingle: (Long) -> Unit,
     onOpenDetail: (Long) -> Unit,
     onOpenSettings: () -> Unit,
@@ -79,7 +74,7 @@ fun CoordinatorInboxScreen(
     var showBulkPanel by remember { mutableStateOf(false) }
 
     LaunchedEffect(refreshTick, statusFilter, priorityFilter) {
-        requests = withContext(Dispatchers.IO) { requestRepository.findInbox(statusFilter, priorityFilter) }
+        requests = repository.findInbox(statusFilter, priorityFilter)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -106,7 +101,7 @@ fun CoordinatorInboxScreen(
                 FilterMenu(
                     label = "Status",
                     current = if (statusLabel == null) "All" else RequestStatus.displayName(statusLabel),
-                    options = listOf<String?>(null) + RequestStatus.TIMELINE_ORDER + listOf(RequestStatus.ESCALATED),
+                    options = listOf<String?>(null) + RequestStatus.TIMELINE_ORDER + listOf(RequestStatus.ESCALATED, RequestStatus.CLOSED),
                     renderOption = { value -> if (value == null) "All" else RequestStatus.displayName(value) },
                     onSelect = { statusFilter = it },
                     modifier = Modifier.weight(1f)
@@ -182,8 +177,9 @@ fun CoordinatorInboxScreen(
                                     req = req,
                                     selectMode = selectMode,
                                     selected = selectedIds.contains(req.id),
+                                    canSelect = selectMode && RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN),
                                     onToggleSelect = { selectedIds = toggle(selectedIds, req.id) },
-                                    onOpen = { openRequest(req, onAssignSingle, onOpenDetail) }
+                                    onOpen = { openRequest(req, actor, onAssignSingle, onOpenDetail) }
                                 )
                             }
                         }
@@ -193,8 +189,9 @@ fun CoordinatorInboxScreen(
                                 req = req,
                                 selectMode = selectMode,
                                 selected = selectedIds.contains(req.id),
+                                canSelect = selectMode && RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN),
                                 onToggleSelect = { selectedIds = toggle(selectedIds, req.id) },
-                                onOpen = { openRequest(req, onAssignSingle, onOpenDetail) }
+                                onOpen = { openRequest(req, actor, onAssignSingle, onOpenDetail) }
                             )
                         }
                     }
@@ -215,10 +212,7 @@ fun CoordinatorInboxScreen(
         if (showBulkPanel) {
             BulkAssignPanel(
                 selectedRequestIds = selectedIds.toList(),
-                requestRepository = requestRepository,
-                userRepository = userRepository,
-                auditRepository = auditRepository,
-                sessionManager = sessionManager,
+                repository = repository,
                 onDismiss = { showBulkPanel = false },
                 onAssigned = {
                     showBulkPanel = false
@@ -231,15 +225,18 @@ fun CoordinatorInboxScreen(
     }
 }
 
-// assignable rows go to the assign screen, everything else to read-only detail
+// requests the coordinator can act on (assign, re-visit or close) open the
+// action screen; everything else opens read-only detail
 private fun openRequest(
     req: WelfareRequest,
+    actor: Actor,
     onAssignSingle: (Long) -> Unit,
     onOpenDetail: (Long) -> Unit
 ) {
-    val assignable = req.status == RequestStatus.SUBMITTED ||
-        req.status == RequestStatus.UNDER_REVIEW
-    if (assignable) onAssignSingle(req.id) else onOpenDetail(req.id)
+    val actionable = RequestWorkflow.availableActions(req.snapshot(), actor).any {
+        it == WorkflowAction.ASSIGN || it == WorkflowAction.REASSIGN || it == WorkflowAction.CLOSE
+    }
+    if (actionable) onAssignSingle(req.id) else onOpenDetail(req.id)
 }
 
 private fun toggle(selected: Set<Long>, id: Long): Set<Long> {
@@ -261,12 +258,11 @@ private fun InboxRow(
     req: WelfareRequest,
     selectMode: Boolean,
     selected: Boolean,
+    // bulk assign covers new requests only; re-visits are assigned one at a time
+    canSelect: Boolean,
     onToggleSelect: () -> Unit,
     onOpen: () -> Unit
 ) {
-    val assignable = req.status == RequestStatus.SUBMITTED ||
-        req.status == RequestStatus.UNDER_REVIEW
-    val canSelect = selectMode && assignable
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (selectMode) {
             Checkbox(
@@ -327,10 +323,7 @@ private fun FilterMenu(
 @Composable
 private fun BulkAssignPanel(
     selectedRequestIds: List<Long>,
-    requestRepository: RequestRepository,
-    userRepository: UserRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
     onDismiss: () -> Unit,
     onAssigned: () -> Unit
 ) {
@@ -343,7 +336,7 @@ private fun BulkAssignPanel(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        workers = withContext(Dispatchers.IO) { userRepository.findByRole(Roles.WORKER) }
+        workers = repository.findWorkers()
     }
 
     Box(
@@ -451,38 +444,20 @@ private fun BulkAssignPanel(
                             scope.launch {
                                 val now = System.currentTimeMillis()
                                 val deadlineMillis = now + deadlineDays.toLong() * MILLIS_PER_DAY
-                                val actorId = sessionManager.getUserId()
-                                val successCount = withContext(Dispatchers.IO) {
-                                    var count = 0
-                                    for (id in selectedRequestIds) {
-                                        val req = requestRepository.findById(id) ?: continue
-                                        if (req.status == RequestStatus.SUBMITTED) {
-                                            requestRepository.markUnderReview(id, now)
-                                            auditRepository.log(
-                                                actorUserId = actorId,
-                                                action = AuditAction.REQUEST_UNDER_REVIEW,
-                                                targetRequestId = id
-                                            )
-                                        }
-                                        val ok = requestRepository.assign(
-                                            requestId = id,
-                                            workerId = workerSnapshot.id,
-                                            priority = priority,
-                                            deadlineMillis = deadlineMillis,
-                                            internalNotes = req.internalNotes,
-                                            now = now
-                                        )
-                                        if (ok) {
-                                            auditRepository.log(
-                                                actorUserId = actorId,
-                                                action = AuditAction.REQUEST_ASSIGNED,
-                                                targetRequestId = id,
-                                                details = "Bulk assigned to ${workerSnapshot.name} ($priority)"
-                                            )
-                                            count++
-                                        }
-                                    }
-                                    count
+                                // each assignment is its own server transaction; the
+                                // server re-checks every request's status
+                                var successCount = 0
+                                for (id in selectedRequestIds) {
+                                    val req = repository.findById(id) ?: continue
+                                    val ok = repository.assign(
+                                        requestId = id,
+                                        currentStatus = req.status,
+                                        workerId = workerSnapshot.id,
+                                        priority = priority,
+                                        deadlineMillis = deadlineMillis,
+                                        internalNotes = req.internalNotes
+                                    )
+                                    if (ok) successCount++
                                 }
                                 assigning = false
                                 if (successCount == 0) {
