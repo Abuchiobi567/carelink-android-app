@@ -58,13 +58,12 @@ fun AppNavigation(
         composable(Routes.STARTUP) {
             StartupScreen()
             LaunchedEffect(Unit) {
-                val saved = app.sessionManager.takeIf { it.isLoggedIn() }?.getUserId()
-                val user = withContext(Dispatchers.IO) { app.authRepository.restoreSession(saved) }
+                val user = withContext(Dispatchers.IO) { app.authRepository.restoreSession() }
                 val destination = if (user == null) {
                     app.sessionManager.clearSession()
                     Routes.LOGIN
                 } else {
-                    app.sessionManager.saveSession(user.localUserId, user.role)
+                    app.sessionManager.saveSession(user.id, user.role)
                     homeRouteForRole(user.role)
                 }
                 navController.navigate(destination) {
@@ -77,7 +76,6 @@ fun AppNavigation(
             LoginScreen(
                 authRepository = app.authRepository,
                 sessionManager = app.sessionManager,
-                auditRepository = app.auditRepository,
                 onLoginSuccess = { role ->
                     navController.navigate(homeRouteForRole(role)) {
                         popUpTo(Routes.LOGIN) { inclusive = true }
@@ -91,7 +89,6 @@ fun AppNavigation(
             RegisterScreen(
                 authRepository = app.authRepository,
                 sessionManager = app.sessionManager,
-                auditRepository = app.auditRepository,
                 onRegistered = {
                     navController.navigate(Routes.RESIDENT_HOME) {
                         popUpTo(Routes.LOGIN) { inclusive = true }
@@ -103,9 +100,7 @@ fun AppNavigation(
 
         composable(Routes.RESIDENT_HOME) {
             ResidentHomeScreen(
-                requestRepository = app.requestRepository,
-                auditRepository = app.auditRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
                 onOpenDraft = { id -> navController.navigate(Routes.submitRequest(id)) },
                 onOpenRequestDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -120,9 +115,8 @@ fun AppNavigation(
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             SubmitRequestScreen(
                 requestId = requestId,
-                requestRepository = app.requestRepository,
-                auditRepository = app.auditRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
+                actor = app.sessionManager.currentActor(),
                 onSubmitted = { navController.popBackStack() },
                 onDeleted = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
@@ -136,19 +130,15 @@ fun AppNavigation(
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             RequestDetailScreen(
                 requestId = requestId,
-                requestRepository = app.requestRepository,
-                visitRepository = app.visitRepository,
-                reviewRepository = app.reviewRepository,
+                repository = app.repository,
                 onBack = { navController.popBackStack() }
             )
         }
 
         composable(Routes.COORDINATOR_INBOX) {
             CoordinatorInboxScreen(
-                requestRepository = app.requestRepository,
-                userRepository = app.userRepository,
-                auditRepository = app.auditRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
+                actor = app.sessionManager.currentActor(),
                 onAssignSingle = { id -> navController.navigate(Routes.assignTask(id)) },
                 onOpenDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -164,10 +154,8 @@ fun AppNavigation(
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             AssignTaskScreen(
                 requestId = requestId,
-                requestRepository = app.requestRepository,
-                userRepository = app.userRepository,
-                auditRepository = app.auditRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
+                actor = app.sessionManager.currentActor(),
                 onAssigned = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -175,8 +163,7 @@ fun AppNavigation(
 
         composable(Routes.MY_VISITS) {
             MyVisitsScreen(
-                requestRepository = app.requestRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
                 onOpenVisit = { id -> navController.navigate(Routes.completeVisit(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onLogout = signOut
@@ -190,10 +177,8 @@ fun AppNavigation(
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             CompleteVisitScreen(
                 requestId = requestId,
-                requestRepository = app.requestRepository,
-                visitRepository = app.visitRepository,
-                auditRepository = app.auditRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
+                actor = app.sessionManager.currentActor(),
                 onCompleted = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -201,7 +186,7 @@ fun AppNavigation(
 
         composable(Routes.REVIEW_QUEUE) {
             ReviewQueueScreen(
-                requestRepository = app.requestRepository,
+                repository = app.repository,
                 onOpenReview = { id -> navController.navigate(Routes.reviewDetail(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenAuditLog = { navController.navigate(Routes.AUDIT_LOG) },
@@ -216,11 +201,8 @@ fun AppNavigation(
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             ReviewDetailScreen(
                 requestId = requestId,
-                requestRepository = app.requestRepository,
-                visitRepository = app.visitRepository,
-                reviewRepository = app.reviewRepository,
-                auditRepository = app.auditRepository,
-                sessionManager = app.sessionManager,
+                repository = app.repository,
+                actor = app.sessionManager.currentActor(),
                 onDecisionMade = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -228,8 +210,7 @@ fun AppNavigation(
 
         composable(Routes.AUDIT_LOG) {
             AuditLogScreen(
-                auditRepository = app.auditRepository,
-                userRepository = app.userRepository,
+                repository = app.repository,
                 onBack = { navController.popBackStack() }
             )
         }

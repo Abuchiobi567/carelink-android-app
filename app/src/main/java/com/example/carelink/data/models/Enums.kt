@@ -69,21 +69,6 @@ object ConcernCategory {
     val ALL = listOf(ROUTINE, MISSED, WELLBEING)
 }
 
-object AuditAction {
-    const val LOGIN = "LOGIN"
-    const val REGISTER = "REGISTER"
-    const val DRAFT_CREATED = "DRAFT_CREATED"
-    const val DRAFT_UPDATED = "DRAFT_UPDATED"
-    const val DRAFT_DELETED = "DRAFT_DELETED"
-    const val REQUEST_SUBMITTED = "REQUEST_SUBMITTED"
-    const val REQUEST_UNDER_REVIEW = "REQUEST_UNDER_REVIEW"
-    const val REQUEST_ASSIGNED = "REQUEST_ASSIGNED"
-    const val VISIT_COMPLETED = "VISIT_COMPLETED"
-    const val REQUEST_VERIFIED = "REQUEST_VERIFIED"
-    const val REQUEST_ESCALATED = "REQUEST_ESCALATED"
-    const val REQUEST_CLOSED = "REQUEST_CLOSED"
-}
-
 object EscalationReason {
     const val SAFEGUARDING_RISK = "Safeguarding risk identified"
     const val MEDICAL_CONCERN = "Medical concern"
