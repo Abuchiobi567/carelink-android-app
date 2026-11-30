@@ -20,24 +20,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.ReviewRepository
-import com.example.carelink.data.SessionManager
-import com.example.carelink.data.VisitRepository
-import com.example.carelink.data.models.AuditAction
 import com.example.carelink.data.models.EscalationReason
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
@@ -45,15 +35,19 @@ import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.util.DateTimeFormat
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.example.carelink.domain.Actor
+import com.example.carelink.domain.RequestWorkflow
+import com.example.carelink.domain.WorkflowAction
 
 @Composable
 fun ReviewDetailScreen(
     requestId: Long,
-    requestRepository: RequestRepository,
-    visitRepository: VisitRepository,
-    reviewRepository: ReviewRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
+    actor: Actor,
     onDecisionMade: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -67,13 +61,14 @@ fun ReviewDetailScreen(
     var newPriority by remember { mutableStateOf(Priority.MEDIUM) }
     var extraNotes by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var residentSummary by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestId) {
-        val req = withContext(Dispatchers.IO) { requestRepository.findById(requestId) }
+        val req = repository.findById(requestId)
         request = req
-        visit = withContext(Dispatchers.IO) { visitRepository.findLatestForRequest(requestId) }
-        pastReviews = withContext(Dispatchers.IO) { reviewRepository.findAllForRequest(requestId) }
+        visit = repository.latestVisit(requestId)
+        pastReviews = repository.reviewsFor(requestId)
         if (req != null) {
             newPriority = req.priority
         }
@@ -137,6 +132,26 @@ fun ReviewDetailScreen(
 
         SectionLabel("Decision")
 
+        // verify and escalate are open only while the visit awaits review
+        if (!RequestWorkflow.can(actor, req, WorkflowAction.VERIFY)) {
+            Text(
+                text = "Already decided: this request is " +
+                    RequestStatus.displayName(req.status).lowercase() + ".",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
+        // shown to the resident on their request; staff notes never are (G12)
+        OutlinedTextField(
+            value = residentSummary,
+            onValueChange = { residentSummary = it },
+            label = { Text("Message for the resident (optional)") },
+            supportingText = { Text("e.g. \"Your relative is well; no further action is needed.\"") },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         if (!showEscalateForm) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -146,28 +161,10 @@ fun ReviewDetailScreen(
                     onClick = {
                         errorMessage = null
                         scope.launch {
-                            val now = System.currentTimeMillis()
-                            val reviewerId = sessionManager.getUserId()
-                            val statusOk = withContext(Dispatchers.IO) {
-                                requestRepository.verify(requestId, now)
-                            }
-                            if (!statusOk) {
+                            // the server records the review and the new status together
+                            if (!repository.verify(requestId, residentSummary)) {
                                 errorMessage = "This visit can no longer be verified"
                                 return@launch
-                            }
-                            withContext(Dispatchers.IO) {
-                                reviewRepository.insertReview(
-                                    requestId = requestId,
-                                    reviewerId = reviewerId,
-                                    decision = RequestStatus.VERIFIED,
-                                    reason = "",
-                                    reviewedAt = now
-                                )
-                                auditRepository.log(
-                                    actorUserId = reviewerId,
-                                    action = AuditAction.REQUEST_VERIFIED,
-                                    targetRequestId = requestId
-                                )
                             }
                             onDecisionMade()
                         }
@@ -206,38 +203,24 @@ fun ReviewDetailScreen(
                         errorMessage = "Please choose an escalation reason"
                         return@EscalateForm
                     }
-                    val combinedReason = if (extraNotes.isBlank()) reason
-                    else "$reason - $extraNotes"
                     scope.launch {
-                        val now = System.currentTimeMillis()
-                        val reviewerId = sessionManager.getUserId()
-                        val statusOk = withContext(Dispatchers.IO) {
-                            requestRepository.escalate(requestId, newPriority, now)
-                        }
-                        if (!statusOk) {
+                        val ok = repository.escalate(
+                            requestId = requestId,
+                            reason = reason,
+                            notes = extraNotes,
+                            newPriority = newPriority,
+                            residentSummary = residentSummary
+                        )
+                        if (!ok) {
                             errorMessage = "This visit can no longer be escalated"
                             return@launch
-                        }
-                        withContext(Dispatchers.IO) {
-                            reviewRepository.insertReview(
-                                requestId = requestId,
-                                reviewerId = reviewerId,
-                                decision = RequestStatus.ESCALATED,
-                                reason = combinedReason,
-                                reviewedAt = now
-                            )
-                            auditRepository.log(
-                                actorUserId = reviewerId,
-                                action = AuditAction.REQUEST_ESCALATED,
-                                targetRequestId = requestId,
-                                details = combinedReason
-                            )
                         }
                         onDecisionMade()
                     }
                 }
             )
         }
+        } // end if allowed to decide
 
         Spacer(modifier = Modifier.height(24.dp))
         } // end else (req != null)

@@ -13,10 +13,10 @@ An Android app that coordinates welfare check visits between residents, care coo
 ## Technical highlights
 
 - **Kotlin + Jetpack Compose** (Material 3) with Navigation Compose
-- **Role-based access**: each of the four roles gets its own screens and permissions
-- **SQLite database** with a repository layer (users, requests, visits, reviews, audit entries)
-- **Secure passwords**: salted SHA-256 hashing, never stored as plain text
-- Session management, deadline formatting and a seeded demo dataset
+- **Supabase backend**: Postgres for requests, visits, reviews and the audit log, plus Supabase Auth for sign-in
+- **Access enforced on the server**: row-level security per role, so each user only receives the rows they may see
+- **One workflow, two places**: `RequestWorkflow.kt` and the `transition_request()` database function define the same status changes; every action runs as a single server transaction and writes its own audit entry
+- **Tested**: unit tests for the workflow and database tests for the access rules (`supabase test db`)
 
 ## Run it
 
@@ -43,7 +43,7 @@ Every push and pull request runs `.github/workflows/build.yml`, which builds the
 
 ## Supabase
 
-Sign-in uses [Supabase](https://supabase.com) whenever `local.properties` (git-ignored) names a project. Without those two lines the app falls back to its on-device login.
+All data and sign-in live in [Supabase](https://supabase.com); the app keeps nothing but its session on the device. Name the project in `local.properties` (git-ignored). Without it, the app shows a setup message instead of starting.
 
 ```properties
 supabase.url=https://<your-project>.supabase.co
@@ -67,11 +67,9 @@ supabase.publishableKey=<publishable key from supabase start>
 
 This project's local stack uses ports 553xx so it can run beside other local Supabase projects. Run the database tests with `supabase test db`.
 
-The screens still read requests from the on-device database. A temporary bridge links each Supabase account to its on-device account by email, until the screens move to Supabase.
-
 ## Demo accounts
 
-All demo accounts use the password `password123` (local demo data only).
+The local stack loads these from `supabase/seed.sql`. Every demo account uses the password `password123` (local development only; never load the seed into a hosted project).
 
 | Role | Email |
 |---|---|
@@ -80,4 +78,4 @@ All demo accounts use the password `password123` (local demo data only).
 | Safeguarding Reviewer | reviewer@carelink.test |
 | Resident | resident@carelink.test |
 
-On first launch the app seeds about 50 rows of demo data. On a slow emulator, tap **Wait** if Android asks; later launches are instant.
+Each role only sees what the server allows it to: residents see their own requests and a message from CareLink, never staff notes; workers see their assigned visits; coordinators and reviewers see every submitted request and the audit log.

@@ -2,6 +2,7 @@ package com.example.carelink.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.carelink.domain.Actor
 
 // keeps the logged-in user and theme choice between app launches
 class SessionManager(context: Context) {
@@ -9,9 +10,10 @@ class SessionManager(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun saveSession(userId: Long, role: String) {
+    // a cache for the screens; the role is re-read from the server on every launch
+    fun saveSession(userId: String, role: String) {
         prefs.edit()
-            .putLong(KEY_USER_ID, userId)
+            .putString(KEY_USER_ID, userId)
             .putString(KEY_USER_ROLE, role)
             .putBoolean(KEY_IS_LOGGED_IN, true)
             .apply()
@@ -28,9 +30,12 @@ class SessionManager(context: Context) {
 
     fun isLoggedIn(): Boolean = prefs.getBoolean(KEY_IS_LOGGED_IN, false)
 
-    fun getUserId(): Long = prefs.getLong(KEY_USER_ID, -1L)
+    fun getUserId(): String = runCatching { prefs.getString(KEY_USER_ID, "") }.getOrNull().orEmpty()
 
     fun getUserRole(): String = prefs.getString(KEY_USER_ROLE, "") ?: ""
+
+    /** The signed-in person, for deciding which actions a screen offers. */
+    fun currentActor(): Actor = Actor(getUserId(), getUserRole())
 
     fun setDarkMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DARK_MODE, enabled).apply()

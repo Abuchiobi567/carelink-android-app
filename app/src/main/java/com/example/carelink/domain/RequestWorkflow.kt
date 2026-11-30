@@ -2,6 +2,7 @@ package com.example.carelink.domain
 
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Roles
+import com.example.carelink.data.models.WelfareRequest
 
 /**
  * The single definition of how a welfare request moves between statuses and
@@ -35,15 +36,17 @@ enum class WorkflowAction(
     CLOSE(setOf(RequestStatus.ESCALATED), RequestStatus.CLOSED, Roles.COORDINATOR),
 }
 
-/** Who is acting. */
-data class Actor(val userId: Long, val role: String)
+/** Who is acting: their Supabase user id and the role the server gave them. */
+data class Actor(val userId: String, val role: String)
 
 /** The parts of a request the workflow needs to decide on. */
 data class RequestSnapshot(
     val status: String,
-    val residentId: Long,
-    val assignedWorkerId: Long?,
+    val residentId: String,
+    val assignedWorkerId: String?,
 )
+
+fun WelfareRequest.snapshot() = RequestSnapshot(status, residentId, assignedWorkerId)
 
 sealed interface Decision {
     data class Allowed(val newStatus: String) : Decision
@@ -81,6 +84,9 @@ object RequestWorkflow {
     /** Actions [actor] could take on [request] right now, for showing buttons. */
     fun availableActions(request: RequestSnapshot, actor: Actor): List<WorkflowAction> =
         WorkflowAction.entries.filter { decide(request, actor, it) is Decision.Allowed }
+
+    fun can(actor: Actor, request: WelfareRequest, action: WorkflowAction): Boolean =
+        decide(request.snapshot(), actor, action) is Decision.Allowed
 
     private fun WorkflowAction.label(): String = name.lowercase().replace('_', ' ')
 }

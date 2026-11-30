@@ -16,12 +16,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,11 +30,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
 import com.example.carelink.data.SessionManager
 import com.example.carelink.data.auth.AuthRepository
 import com.example.carelink.data.auth.AuthResult
-import com.example.carelink.data.models.AuditAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 // only Resident/Carer accounts can self-register here.
 // staff accounts are seeded by CareLinkDatabase.onCreate.
@@ -44,7 +42,6 @@ import com.example.carelink.data.models.AuditAction
 fun RegisterScreen(
     authRepository: AuthRepository,
     sessionManager: SessionManager,
-    auditRepository: AuditRepository,
     onRegistered: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -152,10 +149,7 @@ fun RegisterScreen(
                         is AuthResult.Failure -> errorMessage = result.message
                         is AuthResult.Success -> {
                             val user = result.user
-                            withContext(Dispatchers.IO) {
-                                sessionManager.saveSession(user.localUserId, user.role)
-                                auditRepository.log(actorUserId = user.localUserId, action = AuditAction.REGISTER)
-                            }
+                            sessionManager.saveSession(user.id, user.role)
                             onRegistered()
                         }
                     }

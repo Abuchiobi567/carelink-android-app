@@ -8,14 +8,14 @@ import org.junit.Test
 
 class RequestWorkflowTest {
 
-    private val resident = Actor(userId = 10, role = Roles.RESIDENT)
-    private val otherResident = Actor(userId = 11, role = Roles.RESIDENT)
-    private val coordinator = Actor(userId = 1, role = Roles.COORDINATOR)
-    private val worker = Actor(userId = 2, role = Roles.WORKER)
-    private val otherWorker = Actor(userId = 5, role = Roles.WORKER)
-    private val reviewer = Actor(userId = 3, role = Roles.REVIEWER)
+    private val resident = Actor(userId = "resident-1", role = Roles.RESIDENT)
+    private val otherResident = Actor(userId = "resident-2", role = Roles.RESIDENT)
+    private val coordinator = Actor(userId = "coordinator-1", role = Roles.COORDINATOR)
+    private val worker = Actor(userId = "worker-1", role = Roles.WORKER)
+    private val otherWorker = Actor(userId = "worker-2", role = Roles.WORKER)
+    private val reviewer = Actor(userId = "reviewer-1", role = Roles.REVIEWER)
 
-    private fun request(status: String, workerId: Long? = null) =
+    private fun request(status: String, workerId: String? = null) =
         RequestSnapshot(status = status, residentId = resident.userId, assignedWorkerId = workerId)
 
     private fun allowed(req: RequestSnapshot, actor: Actor, action: WorkflowAction): String {
@@ -96,7 +96,7 @@ class RequestWorkflowTest {
     }
 
     @Test
-    fun `resident can only submit their own draft`() {
+    fun `resident cannot submit another resident's draft`() {
         denied(request(RequestStatus.DRAFT), otherResident, WorkflowAction.SUBMIT)
     }
 
@@ -112,5 +112,40 @@ class RequestWorkflowTest {
         denied(request(RequestStatus.SUBMITTED), reviewer, WorkflowAction.VERIFY)
         denied(request(RequestStatus.VERIFIED), reviewer, WorkflowAction.ESCALATE)
         denied(request(RequestStatus.ASSIGNED, worker.userId), coordinator, WorkflowAction.ASSIGN)
+    }
+
+    // the buttons each screen shows come from availableActions, so pin them down
+
+    private fun actions(status: String, actor: Actor) =
+        RequestWorkflow.availableActions(request(status, worker.userId), actor).toSet()
+
+    @Test
+    fun `coordinator buttons follow the status`() {
+        assertEquals(setOf(WorkflowAction.START_REVIEW, WorkflowAction.ASSIGN), actions(RequestStatus.SUBMITTED, coordinator))
+        assertEquals(setOf(WorkflowAction.ASSIGN), actions(RequestStatus.UNDER_REVIEW, coordinator))
+        assertEquals(setOf(WorkflowAction.REASSIGN, WorkflowAction.CLOSE), actions(RequestStatus.ESCALATED, coordinator))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.ASSIGNED, coordinator))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.VERIFIED, coordinator))
+    }
+
+    @Test
+    fun `worker sees complete only on their own open visit`() {
+        assertEquals(setOf(WorkflowAction.COMPLETE_VISIT), actions(RequestStatus.ASSIGNED, worker))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.ASSIGNED, otherWorker))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.VISIT_COMPLETED, worker))
+    }
+
+    @Test
+    fun `reviewer decides only on completed visits`() {
+        assertEquals(setOf(WorkflowAction.VERIFY, WorkflowAction.ESCALATE), actions(RequestStatus.VISIT_COMPLETED, reviewer))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.ESCALATED, reviewer))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.ASSIGNED, reviewer))
+    }
+
+    @Test
+    fun `resident can only submit their own draft`() {
+        assertEquals(setOf(WorkflowAction.SUBMIT), actions(RequestStatus.DRAFT, resident))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.DRAFT, otherResident))
+        assertEquals(emptySet<WorkflowAction>(), actions(RequestStatus.SUBMITTED, resident))
     }
 }
