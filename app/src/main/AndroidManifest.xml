@@ -4,6 +4,8 @@
 
     <!-- needed from Android 13 to show notifications. requested at runtime. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- talks to Supabase -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".CareLinkApplication"

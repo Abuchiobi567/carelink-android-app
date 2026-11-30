@@ -107,7 +107,7 @@ fun CoordinatorInboxScreen(
                 FilterMenu(
                     label = "Status",
                     current = if (statusLabel == null) "All" else RequestStatus.displayName(statusLabel),
-                    options = listOf<String?>(null) + RequestStatus.TIMELINE_ORDER + listOf(RequestStatus.ESCALATED),
+                    options = listOf<String?>(null) + RequestStatus.TIMELINE_ORDER + listOf(RequestStatus.ESCALATED, RequestStatus.CLOSED),
                     renderOption = { value -> if (value == null) "All" else RequestStatus.displayName(value) },
                     onSelect = { statusFilter = it },
                     modifier = Modifier.weight(1f)

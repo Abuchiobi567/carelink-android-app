@@ -31,6 +31,7 @@ import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.domain.RequestWorkflow
 import com.example.carelink.ui.components.DeadlineChip
 import com.example.carelink.ui.components.StatusTimeline
 import com.example.carelink.util.DateTimeFormat
@@ -88,7 +89,8 @@ fun RequestDetailScreen(
                 }
             }
 
-            if (req.deadlineMillis != null) {
+            // a finished case can't be overdue
+            if (req.deadlineMillis != null && req.status !in RequestWorkflow.TERMINAL) {
                 Spacer(modifier = Modifier.height(12.dp))
                 DeadlineChip(deadlineMillis = req.deadlineMillis)
             }

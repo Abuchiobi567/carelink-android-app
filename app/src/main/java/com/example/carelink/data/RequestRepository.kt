@@ -133,6 +133,12 @@ class RequestRepository(private val database: CareLinkDatabase) {
         return rows > 0
     }
 
+    // escalated case handed to another service; no further CareLink visits
+    fun close(requestId: Long, now: Long): Boolean {
+        val action = WorkflowAction.CLOSE
+        return setStatus(requestId, action.from.single(), action.to, now)
+    }
+
     // free-text tag the coordinator can use to bundle related requests
     fun setGroupTag(requestId: Long, groupTag: String, now: Long): Boolean {
         val db = database.writableDatabase

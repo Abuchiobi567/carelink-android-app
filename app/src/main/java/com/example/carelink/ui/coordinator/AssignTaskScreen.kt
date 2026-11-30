@@ -36,6 +36,10 @@ import com.example.carelink.data.RequestRepository
 import com.example.carelink.data.SessionManager
 import com.example.carelink.data.UserRepository
 import com.example.carelink.data.models.AuditAction
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Roles
@@ -75,6 +79,8 @@ fun AssignTaskScreen(
     var internalNotes by remember { mutableStateOf("") }
     var groupTag by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var closeReason by rememberSaveable { mutableStateOf("") }
+    var closeError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -118,8 +124,9 @@ fun AssignTaskScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        val isEscalated = req?.status == RequestStatus.ESCALATED
         Text(
-            text = "Assign Welfare Request",
+            text = if (isEscalated) "Escalated Case" else "Assign Welfare Request",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -253,7 +260,72 @@ fun AssignTaskScreen(
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Assign")
+            Text(if (isEscalated) "Assign re-visit" else "Assign")
+        }
+
+        // an escalated case either goes back for a re-visit (above) or is closed
+        // because another service has taken it on
+        if (isEscalated) {
+            Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            SectionLabel("Or close this case")
+            Text(
+                text = "Close it when another service (adult social care, police, NHS) " +
+                    "has taken it on and no more CareLink visits are needed.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = closeReason,
+                onValueChange = { closeReason = it; closeError = null },
+                label = { Text("Reason for closing (required)") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (closeError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = closeError ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = {
+                    closeError = null
+                    val reason = closeReason.trim()
+                    if (reason.isEmpty()) {
+                        closeError = "Please say why the case is being closed"
+                        return@OutlinedButton
+                    }
+                    scope.launch {
+                        val now = System.currentTimeMillis()
+                        val ok = withContext(Dispatchers.IO) { requestRepository.close(requestId, now) }
+                        if (!ok) {
+                            closeError = "This case can no longer be closed"
+                            return@launch
+                        }
+                        withContext(Dispatchers.IO) {
+                            auditRepository.log(
+                                actorUserId = sessionManager.getUserId(),
+                                action = AuditAction.REQUEST_CLOSED,
+                                targetRequestId = requestId,
+                                details = reason
+                            )
+                        }
+                        onAssigned()
+                    }
+                },
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Close case")
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))

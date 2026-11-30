@@ -1,5 +1,7 @@
 -- Server-side checks for the CareLink workflow and row-level security.
 -- Run with: supabase test db
+-- Self-contained: uses its own @tests.local users, so it passes with or
+-- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(32);
@@ -8,15 +10,16 @@ select plan(32);
 -- signing up creates a RESIDENT profile; staff roles are then granted by
 -- an admin (here: the test, running as postgres)
 insert into auth.users (id, email, raw_user_meta_data) values
-  ('11111111-1111-1111-1111-111111111111', 'resident@carelink.test',  '{"full_name":"Margaret Thompson"}'),
-  ('22222222-2222-2222-2222-222222222222', 'resident2@carelink.test', '{"full_name":"Robert Davies"}'),
-  ('33333333-3333-3333-3333-333333333333', 'coordinator@carelink.test', '{"full_name":"Coordinator Demo"}'),
-  ('44444444-4444-4444-4444-444444444444', 'worker@carelink.test',    '{"full_name":"Worker Demo"}'),
-  ('55555555-5555-5555-5555-555555555555', 'worker2@carelink.test',   '{"full_name":"Jane Foster"}'),
-  ('66666666-6666-6666-6666-666666666666', 'reviewer@carelink.test',  '{"full_name":"Reviewer Demo"}');
+  ('11111111-1111-1111-1111-111111111111', 't-resident@tests.local',  '{"full_name":"Margaret Thompson"}'),
+  ('22222222-2222-2222-2222-222222222222', 't-resident2@tests.local', '{"full_name":"Robert Davies"}'),
+  ('33333333-3333-3333-3333-333333333333', 't-coordinator@tests.local', '{"full_name":"Coordinator Demo"}'),
+  ('44444444-4444-4444-4444-444444444444', 't-worker@tests.local',    '{"full_name":"Worker Demo"}'),
+  ('55555555-5555-5555-5555-555555555555', 't-worker2@tests.local',   '{"full_name":"Jane Foster"}'),
+  ('66666666-6666-6666-6666-666666666666', 't-reviewer@tests.local',  '{"full_name":"Reviewer Demo"}');
 
 select is(
-  (select count(*)::int from public.profiles where role = 'RESIDENT'), 6,
+  (select count(*)::int from public.profiles p join auth.users u on u.id = p.id
+    where u.email like '%@tests.local' and p.role = 'RESIDENT'), 6,
   'every sign-up starts as a resident'
 );
 
@@ -29,7 +32,7 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 
 insert into public.welfare_requests (resident_id) values ('11111111-1111-1111-1111-111111111111');
-select id as rid from public.welfare_requests \gset
+select id as rid from public.welfare_requests where resident_id = '11111111-1111-1111-1111-111111111111' \gset
 
 select throws_ok(
   $$insert into public.welfare_requests (resident_id, status) values ('11111111-1111-1111-1111-111111111111', 'SUBMITTED')$$,
@@ -78,7 +81,7 @@ select throws_ok(
 
 -- ------------------------------------------------------------ assignment
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
-select is((select count(*)::int from public.welfare_requests), 1, 'the coordinator sees the submitted request');
+select is((select count(*)::int from public.welfare_requests where id = :rid), 1, 'the coordinator sees the submitted request');
 select throws_ok(
   'select public.transition_request(' || :rid || ', ''ASSIGN'', ''{"worker_id":"44444444-4444-4444-4444-444444444444","deadline":"2000-01-01T00:00:00Z"}'')',
   '23514', null, 'the deadline must be in the future'
