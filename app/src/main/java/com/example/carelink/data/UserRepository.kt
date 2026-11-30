@@ -71,6 +71,29 @@ class UserRepository(private val database: CareLinkDatabase) {
         return result
     }
 
+    fun findByEmail(email: String): User? {
+        val db = database.readableDatabase
+        val query =
+            "SELECT * FROM ${CareLinkDatabase.TABLE_USERS} " +
+                "WHERE ${CareLinkDatabase.COL_USER_EMAIL} = ? LIMIT 1"
+        val cursor = db.rawQuery(query, arrayOf(email.trim().lowercase()))
+        var user: User? = null
+        if (cursor.moveToFirst()) {
+            user = cursorToUser(cursor)
+        }
+        cursor.close()
+        return user
+    }
+
+    fun updateRole(userId: Long, role: String): Boolean {
+        val values = ContentValues()
+        values.put(CareLinkDatabase.COL_USER_ROLE, role)
+        return database.writableDatabase.update(
+            CareLinkDatabase.TABLE_USERS, values,
+            "${CareLinkDatabase.COL_USER_ID} = ?", arrayOf(userId.toString())
+        ) > 0
+    }
+
     // used by the coordinator's "assign worker" dropdown
     fun findByRole(role: String): List<User> {
         val db = database.readableDatabase

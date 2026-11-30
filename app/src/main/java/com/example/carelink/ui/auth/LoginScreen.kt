@@ -34,12 +34,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.carelink.data.AuditRepository
 import com.example.carelink.data.SessionManager
-import com.example.carelink.data.UserRepository
+import com.example.carelink.data.auth.AuthRepository
+import com.example.carelink.data.auth.AuthResult
 import com.example.carelink.data.models.AuditAction
 
 @Composable
 fun LoginScreen(
-    userRepository: UserRepository,
+    authRepository: AuthRepository,
     sessionManager: SessionManager,
     auditRepository: AuditRepository,
     onLoginSuccess: (role: String) -> Unit,
@@ -49,6 +50,7 @@ fun LoginScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var signingIn by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -119,22 +121,28 @@ fun LoginScreen(
                     errorMessage = "Please enter your email and password"
                     return@Button
                 }
+                if (signingIn) return@Button
+                signingIn = true
                 scope.launch {
-                    val user = withContext(Dispatchers.IO) { userRepository.signIn(email, password) }
-                    if (user == null) {
-                        errorMessage = "Invalid email or password"
-                        return@launch
+                    val result = withContext(Dispatchers.IO) { authRepository.signIn(email, password) }
+                    signingIn = false
+                    when (result) {
+                        is AuthResult.Failure -> errorMessage = result.message
+                        is AuthResult.Success -> {
+                            val user = result.user
+                            withContext(Dispatchers.IO) {
+                                sessionManager.saveSession(user.localUserId, user.role)
+                                auditRepository.log(actorUserId = user.localUserId, action = AuditAction.LOGIN)
+                            }
+                            onLoginSuccess(user.role)
+                        }
                     }
-                    withContext(Dispatchers.IO) {
-                        sessionManager.saveSession(user.id, user.role)
-                        auditRepository.log(actorUserId = user.id, action = AuditAction.LOGIN)
-                    }
-                    onLoginSuccess(user.role)
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !signingIn
         ) {
-            Text("Sign in")
+            Text(if (signingIn) "Signing in..." else "Sign in")
         }
 
         Spacer(modifier = Modifier.height(8.dp))

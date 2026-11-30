@@ -3,6 +3,8 @@ package com.example.carelink.nav
 // every navigation route the NavHost knows about. having them here means
 // autocomplete works and we can't accidentally typo a route name.
 object Routes {
+    // checks who is signed in (and their current role) before showing anything
+    const val STARTUP = "startup"
     const val LOGIN = "login"
     const val REGISTER = "register"
 
