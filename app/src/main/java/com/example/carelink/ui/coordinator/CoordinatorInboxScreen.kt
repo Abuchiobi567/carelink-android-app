@@ -419,6 +419,7 @@ private fun BulkAssignPanel(
                 Spacer(modifier = Modifier.height(4.dp))
                 WorkerDropdown(
                     workers = form.workers,
+                    openVisits = form.openVisits,
                     selected = form.worker,
                     onSelected = onWorker
                 )

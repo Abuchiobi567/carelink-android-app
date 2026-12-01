@@ -7,6 +7,7 @@ import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.data.models.WorkerLoad
 
 /** In-memory backend for ViewModel tests; records every write. */
 class FakeCareLinkData : CareLinkData {
@@ -63,6 +64,8 @@ class FakeCareLinkData : CareLinkData {
     override suspend fun findUsers(ids: Collection<String>): Map<String, User> = emptyMap()
     override suspend fun auditLog(): List<AuditEntry> = emptyList()
     override suspend fun activityFor(requestId: Long): List<ActivityEntry> = emptyList()
+    var loads = listOf<WorkerLoad>()
+    override suspend fun workload(): List<WorkerLoad> = loads
 
     private fun record(call: String): Boolean {
         calls += call
