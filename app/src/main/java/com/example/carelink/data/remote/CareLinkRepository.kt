@@ -2,6 +2,7 @@
 
 package com.example.carelink.data.remote
 
+import com.example.carelink.data.CareLinkData
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
@@ -145,7 +146,7 @@ private fun RequestRow.toModel(internal: InternalRow?) = WelfareRequest(
  * publish a plain-language reason on [errors], which the app shows in a
  * snackbar.
  */
-class CareLinkRepository(private val client: SupabaseClient) {
+class CareLinkRepository(private val client: SupabaseClient) : CareLinkData {
 
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors
@@ -168,13 +169,13 @@ class CareLinkRepository(private val client: SupabaseClient) {
 
     // ------------------------------------------------------------ requests
 
-    suspend fun findById(requestId: Long): WelfareRequest? = guard(null) {
+    override suspend fun findById(requestId: Long): WelfareRequest? = guard(null) {
         val row = requests.select { filter { eq("id", requestId) } }.decodeSingleOrNull<RequestRow>()
         row?.toModel(internalFor(listOf(requestId))[requestId])
     }
 
     /** The signed-in resident's own requests, drafts included. */
-    suspend fun findMine(): List<WelfareRequest> = guard(emptyList()) {
+    override suspend fun findMine(): List<WelfareRequest> = guard(emptyList()) {
         requests.select {
             filter { eq("resident_id", me()) }
             order("updated_at", Order.DESCENDING)
@@ -182,7 +183,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
     }
 
     /** Coordinator inbox: every submitted request, newest activity first. */
-    suspend fun findInbox(statusFilter: String?, priorityFilter: String?): List<WelfareRequest> =
+    override suspend fun findInbox(statusFilter: String?, priorityFilter: String?): List<WelfareRequest> =
         guard(emptyList()) {
             val rows = requests.select {
                 filter {
@@ -196,7 +197,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
         }
 
     /** The signed-in worker's open visits: HIGH first, then earliest deadline. */
-    suspend fun findMyVisits(): List<WelfareRequest> = guard(emptyList()) {
+    override suspend fun findMyVisits(): List<WelfareRequest> = guard(emptyList()) {
         val rows = requests.select {
             filter {
                 eq("assigned_worker_id", me())
@@ -210,7 +211,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
     }
 
     /** Completed visits waiting for a reviewer, oldest first. */
-    suspend fun findReviewQueue(): List<WelfareRequest> = guard(emptyList()) {
+    override suspend fun findReviewQueue(): List<WelfareRequest> = guard(emptyList()) {
         requests.select {
             filter { eq("status", RequestStatus.VISIT_COMPLETED) }
             order("updated_at", Order.ASCENDING)
@@ -233,11 +234,11 @@ class CareLinkRepository(private val client: SupabaseClient) {
     // ------------------------------------------------------------- drafts
 
     /** New empty draft for the signed-in resident; null on failure. */
-    suspend fun createDraft(): Long? = guard(null) {
+    override suspend fun createDraft(): Long? = guard(null) {
         requests.insert(NewDraftRow(me())) { select() }.decodeSingle<IdRow>().id
     }
 
-    suspend fun updateDraft(
+    override suspend fun updateDraft(
         requestId: Long, title: String, description: String, category: String,
         address: String, notes: String,
     ): Boolean = guard(false) {
@@ -253,7 +254,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
         }.decodeList<IdRow>().isNotEmpty()
     }
 
-    suspend fun deleteDraft(requestId: Long): Boolean = guard(false) {
+    override suspend fun deleteDraft(requestId: Long): Boolean = guard(false) {
         requests.delete {
             select()
             filter {
@@ -263,7 +264,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
         }.decodeList<IdRow>().isNotEmpty()
     }
 
-    suspend fun setGroupTag(requestId: Long, groupTag: String): Boolean = guard(false) {
+    override suspend fun setGroupTag(requestId: Long, groupTag: String): Boolean = guard(false) {
         internal.upsert(GroupTagRow(requestId, groupTag.trim())) { onConflict = "request_id" }
         true
     }
@@ -283,12 +284,12 @@ class CareLinkRepository(private val client: SupabaseClient) {
             true
         }
 
-    suspend fun submit(requestId: Long) = transition(requestId, WorkflowAction.SUBMIT)
+    override suspend fun submit(requestId: Long): Boolean = transition(requestId, WorkflowAction.SUBMIT)
 
-    suspend fun startReview(requestId: Long) = transition(requestId, WorkflowAction.START_REVIEW)
+    override suspend fun startReview(requestId: Long): Boolean = transition(requestId, WorkflowAction.START_REVIEW)
 
     /** Assigns a new request, or sends an escalated one back for a re-visit. */
-    suspend fun assign(
+    override suspend fun assign(
         requestId: Long, currentStatus: String, workerId: String, priority: String,
         deadlineMillis: Long, internalNotes: String,
     ): Boolean {
@@ -301,27 +302,27 @@ class CareLinkRepository(private val client: SupabaseClient) {
         })
     }
 
-    suspend fun completeVisit(requestId: Long, outcomeNotes: String, startedAtMillis: Long?) =
+    override suspend fun completeVisit(requestId: Long, outcomeNotes: String, startedAtMillis: Long?): Boolean =
         transition(requestId, WorkflowAction.COMPLETE_VISIT, buildJsonObject {
             put("outcome_notes", outcomeNotes.trim())
             if (startedAtMillis != null) put("started_at", iso(startedAtMillis))
         })
 
-    suspend fun verify(requestId: Long, residentSummary: String) =
+    override suspend fun verify(requestId: Long, residentSummary: String): Boolean =
         transition(requestId, WorkflowAction.VERIFY, buildJsonObject {
             if (residentSummary.isNotBlank()) put("resident_summary", residentSummary.trim())
         })
 
-    suspend fun escalate(
+    override suspend fun escalate(
         requestId: Long, reason: String, notes: String, newPriority: String, residentSummary: String,
-    ) = transition(requestId, WorkflowAction.ESCALATE, buildJsonObject {
+    ): Boolean = transition(requestId, WorkflowAction.ESCALATE, buildJsonObject {
         put("reason", reason)
         if (notes.isNotBlank()) put("notes", notes.trim())
         put("priority", newPriority)
         if (residentSummary.isNotBlank()) put("resident_summary", residentSummary.trim())
     })
 
-    suspend fun close(requestId: Long, reason: String, residentSummary: String) =
+    override suspend fun close(requestId: Long, reason: String, residentSummary: String): Boolean =
         transition(requestId, WorkflowAction.CLOSE, buildJsonObject {
             put("reason", reason.trim())
             if (residentSummary.isNotBlank()) put("resident_summary", residentSummary.trim())
@@ -329,7 +330,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
 
     // ------------------------------------------------- visits and reviews
 
-    suspend fun latestVisit(requestId: Long): Visit? = guard(null) {
+    override suspend fun latestVisit(requestId: Long): Visit? = guard(null) {
         client.from("visits").select {
             filter { eq("request_id", requestId) }
             order("completed_at", Order.DESCENDING)
@@ -339,7 +340,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
         }
     }
 
-    suspend fun reviewsFor(requestId: Long): List<Review> = guard(emptyList()) {
+    override suspend fun reviewsFor(requestId: Long): List<Review> = guard(emptyList()) {
         client.from("reviews").select {
             filter { eq("request_id", requestId) }
             order("reviewed_at", Order.DESCENDING)
@@ -350,14 +351,14 @@ class CareLinkRepository(private val client: SupabaseClient) {
 
     // --------------------------------------------------------- people
 
-    suspend fun findWorkers(): List<User> = guard(emptyList()) {
+    override suspend fun findWorkers(): List<User> = guard(emptyList()) {
         client.from("profiles").select {
             filter { eq("role", Roles.WORKER) }
             order("full_name", Order.ASCENDING)
         }.decodeList<ProfileRow>().map { User(it.id, it.fullName, it.role) }
     }
 
-    suspend fun findUsers(ids: Collection<String>): Map<String, User> = guard(emptyMap()) {
+    override suspend fun findUsers(ids: Collection<String>): Map<String, User> = guard(emptyMap()) {
         if (ids.isEmpty()) return@guard emptyMap()
         client.from("profiles").select { filter { isIn("id", ids.toList()) } }
             .decodeList<ProfileRow>()
@@ -367,7 +368,7 @@ class CareLinkRepository(private val client: SupabaseClient) {
     // ---------------------------------------------------------- audit
 
     /** Newest first; coordinators and reviewers only (RLS). */
-    suspend fun auditLog(): List<AuditEntry> = guard(emptyList()) {
+    override suspend fun auditLog(): List<AuditEntry> = guard(emptyList()) {
         client.from("audit_log").select {
             order("created_at", Order.DESCENDING)
             limit(500)

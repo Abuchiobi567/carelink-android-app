@@ -1,14 +1,15 @@
 package com.example.carelink.nav
 
-import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -18,18 +19,30 @@ import androidx.navigation.navArgument
 import com.example.carelink.CareLinkApplication
 import com.example.carelink.data.models.Roles
 import com.example.carelink.ui.auth.LoginScreen
+import com.example.carelink.ui.auth.LoginViewModel
 import com.example.carelink.ui.auth.RegisterScreen
+import com.example.carelink.ui.auth.RegisterViewModel
 import com.example.carelink.ui.coordinator.AssignTaskScreen
+import com.example.carelink.ui.coordinator.AssignTaskViewModel
 import com.example.carelink.ui.coordinator.CoordinatorInboxScreen
+import com.example.carelink.ui.coordinator.CoordinatorInboxViewModel
 import com.example.carelink.ui.resident.RequestDetailScreen
+import com.example.carelink.ui.resident.RequestDetailViewModel
 import com.example.carelink.ui.resident.ResidentHomeScreen
+import com.example.carelink.ui.resident.ResidentHomeViewModel
 import com.example.carelink.ui.resident.SubmitRequestScreen
+import com.example.carelink.ui.resident.SubmitRequestViewModel
 import com.example.carelink.ui.reviewer.ReviewDetailScreen
+import com.example.carelink.ui.reviewer.ReviewDetailViewModel
 import com.example.carelink.ui.reviewer.ReviewQueueScreen
+import com.example.carelink.ui.reviewer.ReviewQueueViewModel
 import com.example.carelink.ui.shared.AuditLogScreen
+import com.example.carelink.ui.shared.AuditLogViewModel
 import com.example.carelink.ui.shared.SettingsScreen
 import com.example.carelink.ui.worker.CompleteVisitScreen
+import com.example.carelink.ui.worker.CompleteVisitViewModel
 import com.example.carelink.ui.worker.MyVisitsScreen
+import com.example.carelink.ui.worker.MyVisitsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +87,7 @@ fun AppNavigation(
 
         composable(Routes.LOGIN) {
             LoginScreen(
-                authRepository = app.authRepository,
+                viewModel = viewModel { LoginViewModel(app.authRepository) },
                 sessionManager = app.sessionManager,
                 onLoginSuccess = { role ->
                     navController.navigate(homeRouteForRole(role)) {
@@ -87,7 +100,7 @@ fun AppNavigation(
 
         composable(Routes.REGISTER) {
             RegisterScreen(
-                authRepository = app.authRepository,
+                viewModel = viewModel { RegisterViewModel(app.authRepository) },
                 sessionManager = app.sessionManager,
                 onRegistered = {
                     navController.navigate(Routes.RESIDENT_HOME) {
@@ -100,7 +113,7 @@ fun AppNavigation(
 
         composable(Routes.RESIDENT_HOME) {
             ResidentHomeScreen(
-                repository = app.repository,
+                viewModel = viewModel { ResidentHomeViewModel(app.repository) },
                 onOpenDraft = { id -> navController.navigate(Routes.submitRequest(id)) },
                 onOpenRequestDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -114,9 +127,9 @@ fun AppNavigation(
         ) { backStackEntry ->
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             SubmitRequestScreen(
-                requestId = requestId,
-                repository = app.repository,
-                actor = app.sessionManager.currentActor(),
+                viewModel = viewModel {
+                    SubmitRequestViewModel(app.repository, requestId, app.sessionManager.currentActor())
+                },
                 onSubmitted = { navController.popBackStack() },
                 onDeleted = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
@@ -129,15 +142,14 @@ fun AppNavigation(
         ) { backStackEntry ->
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             RequestDetailScreen(
-                requestId = requestId,
-                repository = app.repository,
+                viewModel = viewModel { RequestDetailViewModel(app.repository, requestId) },
                 onBack = { navController.popBackStack() }
             )
         }
 
         composable(Routes.COORDINATOR_INBOX) {
             CoordinatorInboxScreen(
-                repository = app.repository,
+                viewModel = viewModel { CoordinatorInboxViewModel(app.repository) },
                 actor = app.sessionManager.currentActor(),
                 onAssignSingle = { id -> navController.navigate(Routes.assignTask(id)) },
                 onOpenDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
@@ -153,9 +165,9 @@ fun AppNavigation(
         ) { backStackEntry ->
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             AssignTaskScreen(
-                requestId = requestId,
-                repository = app.repository,
-                actor = app.sessionManager.currentActor(),
+                viewModel = viewModel {
+                    AssignTaskViewModel(app.repository, requestId, app.sessionManager.currentActor())
+                },
                 onAssigned = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -163,7 +175,7 @@ fun AppNavigation(
 
         composable(Routes.MY_VISITS) {
             MyVisitsScreen(
-                repository = app.repository,
+                viewModel = viewModel { MyVisitsViewModel(app.repository) },
                 onOpenVisit = { id -> navController.navigate(Routes.completeVisit(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onLogout = signOut
@@ -176,9 +188,9 @@ fun AppNavigation(
         ) { backStackEntry ->
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             CompleteVisitScreen(
-                requestId = requestId,
-                repository = app.repository,
-                actor = app.sessionManager.currentActor(),
+                viewModel = viewModel {
+                    CompleteVisitViewModel(app.repository, requestId, app.sessionManager.currentActor())
+                },
                 onCompleted = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -186,7 +198,7 @@ fun AppNavigation(
 
         composable(Routes.REVIEW_QUEUE) {
             ReviewQueueScreen(
-                repository = app.repository,
+                viewModel = viewModel { ReviewQueueViewModel(app.repository) },
                 onOpenReview = { id -> navController.navigate(Routes.reviewDetail(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenAuditLog = { navController.navigate(Routes.AUDIT_LOG) },
@@ -200,9 +212,9 @@ fun AppNavigation(
         ) { backStackEntry ->
             val requestId = backStackEntry.arguments?.getLong("requestId") ?: -1L
             ReviewDetailScreen(
-                requestId = requestId,
-                repository = app.repository,
-                actor = app.sessionManager.currentActor(),
+                viewModel = viewModel {
+                    ReviewDetailViewModel(app.repository, requestId, app.sessionManager.currentActor())
+                },
                 onDecisionMade = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
@@ -210,7 +222,7 @@ fun AppNavigation(
 
         composable(Routes.AUDIT_LOG) {
             AuditLogScreen(
-                repository = app.repository,
+                viewModel = viewModel { AuditLogViewModel(app.repository) },
                 onBack = { navController.popBackStack() }
             )
         }
