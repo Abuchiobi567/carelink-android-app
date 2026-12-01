@@ -20,7 +20,10 @@ interface CareLinkData {
     suspend fun findMyVisits(): List<WelfareRequest>
     suspend fun findReviewQueue(): List<WelfareRequest>
 
-    suspend fun createDraft(): Long?
+    /** Creates a draft holding these fields; its id, or null on failure. */
+    suspend fun createDraft(
+        title: String, description: String, category: String, address: String, notes: String,
+    ): Long?
     suspend fun updateDraft(
         requestId: Long, title: String, description: String, category: String,
         address: String, notes: String,

@@ -23,6 +23,7 @@ class CareLinkApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         sessionManager = SessionManager(applicationContext)
+        SupabaseProvider.init(applicationContext)
         // earlier versions kept every request, visit and note in an
         // unencrypted on-device database; all data now lives in Supabase
         deleteDatabase(LEGACY_DATABASE)

@@ -4,6 +4,7 @@ import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Roles
 import com.example.carelink.data.models.User
 import com.example.carelink.domain.Actor
+import com.example.carelink.nav.Routes
 import com.example.carelink.testing.FakeCareLinkData
 import com.example.carelink.testing.MainDispatcherRule
 import com.example.carelink.testing.request
@@ -62,6 +63,36 @@ class SubmitRequestViewModelTest {
         vm.submit { submittedTitle = it }
         assertEquals(listOf("updateDraft 1 New title", "submit 1"), data.calls)
         assertEquals("New title", submittedTitle)
+    }
+
+    @Test
+    fun `a new request creates nothing on the server until it is saved (G9)`() {
+        val vm = SubmitRequestViewModel(data, Routes.NEW_DRAFT, resident)
+        assertTrue(vm.form.value.isNew && vm.form.value.editable)
+        vm.setTitle("Mum's heating")
+        assertTrue(data.calls.isEmpty())
+
+        vm.save()
+        vm.setTitle("Mum's heating is off")
+        vm.save()
+        assertEquals(listOf("createDraft Mum's heating", "updateDraft 100 Mum's heating is off"), data.calls)
+        assertFalse(vm.form.value.isNew)
+    }
+
+    @Test
+    fun `discarding a never-saved request calls nothing`() {
+        var gone = false
+        SubmitRequestViewModel(data, Routes.NEW_DRAFT, resident).delete { gone = true }
+        assertTrue(gone)
+        assertTrue(data.calls.isEmpty())
+    }
+
+    @Test
+    fun `submitting a new request creates it, then submits that id`() {
+        val vm = SubmitRequestViewModel(data, Routes.NEW_DRAFT, resident)
+        vm.setTitle("t"); vm.setDescription("d"); vm.setAddress("a")
+        vm.submit {}
+        assertEquals(listOf("createDraft t", "submit 100"), data.calls)
     }
 }
 
@@ -215,11 +246,12 @@ class CoordinatorInboxViewModelTest {
 class RegisterValidationTest {
     @Test
     fun `registration input is checked before anything is sent`() {
-        val ok = RegisterForm("Ada", "ada@carelink.test", "secret1", "secret1")
+        val ok = RegisterForm("Ada", "ada@carelink.test", "secret12", "secret12")
         assertNull(RegisterViewModel.validate(ok))
         assertEquals("Please fill in all fields", RegisterViewModel.validate(ok.copy(name = "")))
         assertEquals("Please enter a valid email", RegisterViewModel.validate(ok.copy(email = "ada")))
-        assertEquals("Password must be at least 6 characters", RegisterViewModel.validate(ok.copy(password = "abc", confirmPassword = "abc")))
-        assertEquals("Passwords do not match", RegisterViewModel.validate(ok.copy(confirmPassword = "secret2")))
+        assertEquals("Password must be at least 8 characters", RegisterViewModel.validate(ok.copy(password = "abc1", confirmPassword = "abc1")))
+        assertEquals("Password must include letters and numbers", RegisterViewModel.validate(ok.copy(password = "longpassword", confirmPassword = "longpassword")))
+        assertEquals("Passwords do not match", RegisterViewModel.validate(ok.copy(confirmPassword = "secret13")))
     }
 }

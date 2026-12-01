@@ -87,7 +87,7 @@ fun RegisterScreen(
         OutlinedTextField(
             value = form.password,
             onValueChange = viewModel::setPassword,
-            label = { Text("Password (min 6 characters)") },
+            label = { Text("Password (8+ characters, letters and numbers)") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

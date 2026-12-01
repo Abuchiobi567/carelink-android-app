@@ -9,6 +9,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -17,6 +19,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.carelink.CareLinkApplication
+import com.example.carelink.data.auth.SESSION_EXPIRED_MESSAGE
+import com.example.carelink.data.auth.signOutReason
 import com.example.carelink.data.models.Roles
 import com.example.carelink.ui.auth.LoginScreen
 import com.example.carelink.ui.auth.LoginViewModel
@@ -50,17 +54,41 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppNavigation(
     onThemeChanged: (Boolean?) -> Unit = {},
+    onNotice: (String) -> Unit = {},
     navController: NavHostController = rememberNavController()
 ) {
     val app = LocalContext.current.applicationContext as CareLinkApplication
     val scope = rememberCoroutineScope()
-    val signOut: () -> Unit = {
+    val endSession: (notice: String?) -> Unit = { notice ->
         scope.launch {
             withContext(Dispatchers.IO) { app.authRepository.signOut() }
             app.sessionManager.clearSession()
             navController.navigate(Routes.LOGIN) {
                 popUpTo(0) { inclusive = true }
             }
+            notice?.let(onNotice)
+        }
+    }
+    val signOut: () -> Unit = { endSession(null) }
+    // the startup check and the sign-in screens handle signed-out users themselves
+    val inSignedInArea = {
+        app.sessionManager.isLoggedIn() &&
+            navController.currentDestination?.route !in setOf(Routes.STARTUP, Routes.LOGIN, Routes.REGISTER)
+    }
+
+    // G13: the server ended the session (refresh token expired or revoked)
+    LaunchedEffect(Unit) {
+        app.authRepository.sessionEnded.collect {
+            if (inSignedInArea()) endSession(SESSION_EXPIRED_MESSAGE)
+        }
+    }
+    // G13: a coordinator changed this user's role or removed them; checked
+    // whenever the app comes back to the foreground
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (inSignedInArea()) scope.launch {
+            val check = withContext(Dispatchers.IO) { app.authRepository.checkAccount() }
+            val reason = signOutReason(app.sessionManager.getUserRole(), check)
+            if (reason != null && inSignedInArea()) endSession(reason)
         }
     }
 
@@ -114,6 +142,7 @@ fun AppNavigation(
         composable(Routes.RESIDENT_HOME) {
             ResidentHomeScreen(
                 viewModel = viewModel { ResidentHomeViewModel(app.repository) },
+                onNewRequest = { navController.navigate(Routes.submitRequest(Routes.NEW_DRAFT)) },
                 onOpenDraft = { id -> navController.navigate(Routes.submitRequest(id)) },
                 onOpenRequestDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },

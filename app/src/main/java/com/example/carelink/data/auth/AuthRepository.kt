@@ -1,5 +1,7 @@
 package com.example.carelink.data.auth
 
+import kotlinx.coroutines.flow.Flow
+
 /** The person using the app, with the role the server says they have. */
 data class SignedInUser(
     /** Supabase Auth user id (also the profiles row id). */
@@ -28,4 +30,13 @@ interface AuthRepository {
     suspend fun restoreSession(): SignedInUser?
 
     suspend fun signOut()
+
+    /**
+     * Emits when the server ends the session without the user signing out in
+     * the app, e.g. the refresh token expired or was revoked (G13).
+     */
+    val sessionEnded: Flow<Unit>
+
+    /** Re-reads the signed-in account's profile, so role changes reach the app (G13). */
+    suspend fun checkAccount(): AccountCheck
 }

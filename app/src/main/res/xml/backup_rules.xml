@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 11 and below. Backups are also off in the manifest (allowBackup=false):
+    the app's files hold sign-in tokens for a safeguarding service, so none of
+    them should be copied to a cloud backup (gap G11).
+-->
 <full-backup-content>
-    <!-- All app data is included in the cloud backup by default. -->
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
 </full-backup-content>
