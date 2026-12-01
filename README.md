@@ -1,81 +1,170 @@
-# CareLink – Welfare Check Coordination App
+# CareLink
 
-An Android app that coordinates welfare check visits between residents, care coordinators, support workers and safeguarding reviewers. Built in Kotlin with Jetpack Compose as a university module project.
+[![Build](https://github.com/Abuchiobi567/carelink-android-app/actions/workflows/build.yml/badge.svg)](https://github.com/Abuchiobi567/carelink-android-app/actions/workflows/build.yml)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3FCF8E?logo=supabase&logoColor=white)
+![Min SDK](https://img.shields.io/badge/minSdk-24-3DDC84?logo=android&logoColor=white)
 
-## What it does
+**Welfare checks for the people you care about.** CareLink is an Android app that takes a welfare concern from the moment a family member raises it to the moment a safeguarding reviewer signs it off, with four roles, rules enforced on the server and a full audit trail.
 
-- **Residents** submit welfare requests and follow their progress on a status timeline.
-- **Care coordinators** review an inbox of incoming requests and assign them to support workers, with deadlines.
-- **Support workers** see their assigned visits and record each visit's outcome.
-- **Safeguarding reviewers** work through a review queue and sign off completed visits.
-- Every action is written to an **audit log**. Residents get a local **notification** when they submit a request; notifications for other status changes are not built yet.
+<p align="center">
+  <img src="docs/screenshots/walkthrough.gif" width="300" alt="Walkthrough: sign in, resident home, new request, request timeline, coordinator inbox, assigning a worker, a worker's visits, completing a visit, a safeguarding review, dark mode">
+</p>
 
-## Technical highlights
+## How it works
 
-- **Kotlin + Jetpack Compose** (Material 3) with Navigation Compose
-- **Supabase backend**: Postgres for requests, visits, reviews and the audit log, plus Supabase Auth for sign-in
-- **Access enforced on the server**: row-level security per role, so each user only receives the rows they may see
-- **One workflow, two places**: `RequestWorkflow.kt` and the `transition_request()` database function define the same status changes; every action runs as a single server transaction and writes its own audit entry
-- **Tested**: unit tests for the workflow and database tests for the access rules (`supabase test db`)
+A resident (or carer) asks for a welfare check. A **care coordinator** triages it and assigns a **support worker** with a deadline. The worker visits and records what they found. A **safeguarding reviewer** either verifies the outcome or escalates it, in which case the coordinator sends a worker back or closes the case and hands it to another service. The resident follows along the whole time, in plain words.
 
-## Run it
-
-Requirements:
-
-- A current Android Studio. Its bundled JDK works; any JDK 17 or newer does too.
-- Android SDK platform 37. Android Studio's SDK Manager installs it; Gradle also downloads it on first build if the SDK licences are accepted.
-
-Toolchain: Gradle 9.8.2 (via the wrapper), Android Gradle Plugin 9.5, Kotlin 2.4. All library versions live in `gradle/libs.versions.toml`.
-
-```bash
-./gradlew assembleDebug
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Draft
+    Draft --> Submitted: resident submits
+    Submitted --> UnderReview: coordinator starts review
+    Submitted --> Assigned: coordinator assigns
+    UnderReview --> Assigned: coordinator assigns
+    Assigned --> VisitCompleted: worker records visit
+    VisitCompleted --> Verified: reviewer verifies
+    VisitCompleted --> Escalated: reviewer escalates
+    Escalated --> Assigned: coordinator re-assigns
+    Escalated --> Closed: coordinator closes
+    Verified --> [*]
+    Closed --> [*]
 ```
 
-On Windows use `gradlew.bat assembleDebug`. Or open the folder in Android Studio and press **Run**.
+## Screenshots
 
-If Gradle can't find a JDK, point `JAVA_HOME` at Android Studio's bundled one, for example on macOS:
+| Resident | Request timeline | New request |
+|---|---|---|
+| <img src="docs/screenshots/resident-home.png" width="250" alt="Resident home with progress bars"> | <img src="docs/screenshots/request-detail.png" width="250" alt="Request detail with activity timeline"> | <img src="docs/screenshots/new-request.png" width="250" alt="New request form"> |
+
+| Coordinator inbox | Assigning a worker | Audit log |
+|---|---|---|
+| <img src="docs/screenshots/coordinator-inbox.png" width="250" alt="Coordinator inbox with summary card and filters"> | <img src="docs/screenshots/assign.png" width="250" alt="Assign request form"> | <img src="docs/screenshots/audit-log.png" width="250" alt="Audit log"> |
+
+| Worker's visits | Completing a visit | Safeguarding review |
+|---|---|---|
+| <img src="docs/screenshots/worker-visits.png" width="250" alt="Support worker visit list"> | <img src="docs/screenshots/complete-visit.png" width="250" alt="Complete visit form"> | <img src="docs/screenshots/review.png" width="250" alt="Safeguarding review"> |
+
+| Dark mode | | |
+|---|---|---|
+| <img src="docs/screenshots/dark-home.png" width="250" alt="Resident home in dark mode"> | <img src="docs/screenshots/dark-inbox.png" width="250" alt="Coordinator inbox in dark mode"> | <img src="docs/screenshots/dark-account.png" width="250" alt="Account tab in dark mode"> |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Phone["Android app (Kotlin, Jetpack Compose)"]
+        UI["Screens<br/>(Material 3)"] --> VM["ViewModels<br/>(StateFlow)"]
+        VM --> Repo["CareLinkRepository"]
+        Session["Encrypted session<br/>(Android Keystore)"]
+    end
+    subgraph Supabase
+        Auth["Supabase Auth"]
+        subgraph Postgres
+            RLS["Row-level security<br/>per role"]
+            RPC["transition_request()<br/>request_activity()"]
+            Tables[("requests · visits ·<br/>reviews · audit_log")]
+        end
+    end
+    Repo -- "sign in, refresh" --> Auth
+    Auth -.-> Session
+    Repo -- "reads" --> RLS --> Tables
+    Repo -- "every status change" --> RPC --> Tables
+```
+
+### Design decisions
+
+- **The server is the source of truth.** Every status change goes through one Postgres function, `transition_request()`. It checks the caller's role and ownership, then writes the new status, any visit or review row and the audit entry in a single transaction. The app's `RequestWorkflow.kt` mirrors the same rules, so it only offers buttons that will work.
+- **Each role sees only what it may.** Row-level security filters every query. Residents never receive staff notes, which live in a separate `request_internal` table, and they see the outcome only as the message CareLink writes for them.
+- **An append-only audit trail.** App users can't write to `audit_log` at all: rows are added only by the server's own functions. Triggers reject every update, delete and truncate, including ones run as the table owner. Draft edits are audited too. Someone with database admin rights could still disable the triggers, so in a real deployment that access would be kept to a few people and monitored.
+- **A timeline without leaking names.** `request_activity()` gives the resident their request's history with "You" or a role ("A care coordinator"). Staff get names and details. The raw audit log stays staff-only.
+- **Hardened on the phone.**
+  - The Supabase session is stored AES-GCM encrypted with a Keystore key.
+  - Android backups and device transfer are off.
+  - Passwords live only in memory.
+  - If your role changes on the server or your account is removed, you're signed out the next time you open the app.
+- **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and the ViewModels with real logic (new request, assign, bulk assign, complete visit, safeguarding review, registration checks) are unit-tested against an in-memory fake.
+
+## Tech stack
+
+| Area | What's used |
+|---|---|
+| Language and UI | Kotlin 2.4, Jetpack Compose, Material 3, Navigation Compose |
+| Architecture | ViewModel + StateFlow, a repository interface (`CareLinkData`) for testing |
+| Backend | Supabase: Postgres, Auth, row-level security, PL/pgSQL functions |
+| Client | supabase-kt 3.9 (Auth, PostgREST) on Ktor + OkHttp |
+| Tests | JUnit + kotlinx-coroutines-test (42 unit tests), pgTAP (39 database tests) |
+| Build and CI | Gradle 9.8 version catalog, AGP 9.5, GitHub Actions (build, lint, unit and database tests) |
+
+## Run it locally
+
+You need Android Studio (its bundled JDK is fine), Docker, and the [Supabase CLI](https://supabase.com/docs/guides/local-development).
+
+1. Start the backend. This applies `supabase/migrations` and loads the demo data from `supabase/seed.sql`:
+
+   ```bash
+   supabase start
+   ```
+
+2. Point the app at it in `local.properties` (git-ignored), using the publishable key that `supabase start` prints. `10.0.2.2` is your computer as seen from the Android emulator.
+
+   ```properties
+   supabase.url=http://10.0.2.2:55321
+   supabase.publishableKey=sb_publishable_...
+   ```
+
+3. Build and run from Android Studio, or:
+
+   ```bash
+   ./gradlew installDebug
+   ```
+
+If Gradle can't find a JDK, use Android Studio's, for example on macOS:
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ```
 
-Every push and pull request runs `.github/workflows/build.yml`, which builds the debug APK, runs lint and unit tests, uploads the APK as a build artifact, and runs the database tests.
+This project's local Supabase uses ports 553xx, so it can run beside other local Supabase projects. Only the publishable key ever goes in the app, never the secret or service-role key.
 
-## Supabase
+### Demo accounts
 
-All data and sign-in live in [Supabase](https://supabase.com); the app keeps nothing but its session on the device. Name the project in `local.properties` (git-ignored). Without it, the app shows a setup message instead of starting.
-
-```properties
-supabase.url=https://<your-project>.supabase.co
-supabase.publishableKey=sb_publishable_...
-```
-
-Only the publishable (anon) key goes in the app, never the secret or service-role key.
-
-To run everything locally instead, start Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development) stack, which applies `supabase/migrations` and loads the demo data from `supabase/seed.sql`:
-
-```bash
-supabase start
-```
-
-Then point the emulator at it (`10.0.2.2` is your computer, as seen from the emulator), using the publishable key that `supabase start` prints:
-
-```properties
-supabase.url=http://10.0.2.2:55321
-supabase.publishableKey=<publishable key from supabase start>
-```
-
-This project's local stack uses ports 553xx so it can run beside other local Supabase projects. Run the database tests with `supabase test db`.
-
-## Demo accounts
-
-The local stack loads these from `supabase/seed.sql`. Every demo account uses the password `password123` (local development only; never load the seed into a hosted project).
+All use the password `password123`. They're for the local stack only; the seed is never loaded into a hosted project.
 
 | Role | Email |
 |---|---|
-| Care Coordinator | coordinator@carelink.test |
-| Support Worker | worker@carelink.test |
-| Safeguarding Reviewer | reviewer@carelink.test |
 | Resident | resident@carelink.test |
+| Care coordinator | coordinator@carelink.test |
+| Support worker | worker@carelink.test |
+| Safeguarding reviewer | reviewer@carelink.test |
 
-Each role only sees what the server allows it to: residents see their own requests and a message from CareLink, never staff notes; workers see their assigned visits; coordinators and reviewers see every submitted request and the audit log.
+### Tests
+
+```bash
+./gradlew testDebugUnitTest lintDebug   # workflow, ViewModels, presentation
+supabase test db                        # roles, row-level security, audit trail
+```
+
+## Project layout
+
+```text
+app/src/main/java/com/example/carelink/
+  data/        repository interface, Supabase repository, auth, encrypted session
+  domain/      RequestWorkflow: who may do what, in which status
+  nav/         navigation graph and per-role bottom bar
+  ui/          screens by role (resident, coordinator, worker, reviewer, shared),
+               shared components and the theme
+supabase/
+  migrations/  schema, row-level security, workflow and activity functions
+  tests/       pgTAP database tests
+  seed.sql     demo users and requests (local only)
+```
+
+## Roadmap
+
+- An updates feed for residents
+- A workload view for coordinators
+- Photos or a signature when a visit is completed
+- Search across requests
