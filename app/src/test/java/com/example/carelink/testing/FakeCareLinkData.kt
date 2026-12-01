@@ -1,6 +1,7 @@
 package com.example.carelink.testing
 
 import com.example.carelink.data.CareLinkData
+import com.example.carelink.data.models.ActivityEntry
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.User
@@ -61,6 +62,7 @@ class FakeCareLinkData : CareLinkData {
     override suspend fun findWorkers() = workers
     override suspend fun findUsers(ids: Collection<String>): Map<String, User> = emptyMap()
     override suspend fun auditLog(): List<AuditEntry> = emptyList()
+    override suspend fun activityFor(requestId: Long): List<ActivityEntry> = emptyList()
 
     private fun record(call: String): Boolean {
         calls += call
