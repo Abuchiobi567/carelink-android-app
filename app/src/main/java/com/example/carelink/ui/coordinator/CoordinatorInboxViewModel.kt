@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 /** The bulk-assign form, open while non-null. */
 data class BulkAssignForm(
     val workers: List<User> = emptyList(),
+    /** Open visits per worker id, so the coordinator can spread the load. */
+    val openVisits: Map<String, Int> = emptyMap(),
     val worker: User? = null,
     val priority: String = Priority.MEDIUM,
     val deadlineDays: Int = 3,
@@ -87,7 +89,8 @@ class CoordinatorInboxViewModel(
         _state.update { it.copy(bulk = BulkAssignForm()) }
         viewModelScope.launch {
             val workers = data.findWorkers()
-            updateBulk { it.copy(workers = workers) }
+            val openVisits = data.workload().associate { it.workerId to it.openVisits }
+            updateBulk { it.copy(workers = workers, openVisits = openVisits) }
         }
     }
 

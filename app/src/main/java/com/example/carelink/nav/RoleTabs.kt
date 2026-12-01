@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Icon
@@ -29,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.carelink.data.models.Roles
@@ -43,7 +47,12 @@ private val audit = Tab(Routes.AUDIT_LOG, "Audit log", Icons.Outlined.History)
 /** The bottom-bar tabs each role sees; the first is their home. */
 fun tabsForRole(role: String): List<Tab> = when (role) {
     Roles.RESIDENT -> listOf(Tab(Routes.RESIDENT_HOME, "Requests", Icons.AutoMirrored.Outlined.List), account)
-    Roles.COORDINATOR -> listOf(Tab(Routes.COORDINATOR_INBOX, "Inbox", Icons.Outlined.Inbox), audit, account)
+    Roles.COORDINATOR -> listOf(
+        Tab(Routes.COORDINATOR_INBOX, "Inbox", Icons.Outlined.Inbox),
+        Tab(Routes.TEAM, "Team", Icons.Outlined.Groups),
+        audit,
+        account,
+    )
     Roles.WORKER -> listOf(Tab(Routes.MY_VISITS, "Visits", Icons.Outlined.EventNote), account)
     Roles.REVIEWER -> listOf(Tab(Routes.REVIEW_QUEUE, "Reviews", Icons.AutoMirrored.Outlined.FactCheck), audit, account)
     else -> emptyList()
@@ -57,6 +66,8 @@ fun tabsForRole(role: String): List<Tab> = when (role) {
 fun RoleBottomBar(tabs: List<Tab>, currentRoute: String?, onSelect: (Tab) -> Unit) {
     val ink = CareLinkTheme.colors.ink
     val pill = CareLinkTheme.colors.inkSelected
+    // four labels don't fit side by side: then only the selected tab shows its label
+    val compact = tabs.size > 3
     Row(
         modifier = Modifier
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
@@ -70,26 +81,31 @@ fun RoleBottomBar(tabs: List<Tab>, currentRoute: String?, onSelect: (Tab) -> Uni
     ) {
         tabs.forEach { tab ->
             val selected = tab.route == currentRoute
+            val showLabel = selected || !compact
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(if (compact && selected) 1.8f else 1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (selected) pill.container else ink.container)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) }),
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
+                    .semantics { contentDescription = tab.label },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val color = if (selected) pill.content else ink.content
-                Icon(tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    tab.label,
-                    color = color,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
+                Icon(tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(if (showLabel) 20.dp else 24.dp))
+                if (showLabel) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        tab.label,
+                        color = color,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.clearAndSetSemantics { }
+                    )
+                }
             }
         }
     }

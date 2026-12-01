@@ -12,6 +12,7 @@ import com.example.carelink.data.models.Roles
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.data.models.WorkerLoad
 import com.example.carelink.domain.WorkflowAction
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -127,6 +128,17 @@ private data class ActivityRow(
     @SerialName("created_at") val createdAt: String,
     val actor: String,
     val details: String,
+)
+
+@Serializable
+private data class WorkloadRow(
+    @SerialName("worker_id") val workerId: String,
+    @SerialName("full_name") val fullName: String,
+    @SerialName("open_visits") val openVisits: Int,
+    val overdue: Int,
+    @SerialName("high_priority") val highPriority: Int,
+    @SerialName("awaiting_review") val awaitingReview: Int,
+    @SerialName("completed_30d") val completed30d: Int,
 )
 
 private fun millis(iso: String): Long = Instant.parse(iso).toEpochMilliseconds()
@@ -402,5 +414,11 @@ class CareLinkRepository(private val client: SupabaseClient) : CareLinkData {
         client.postgrest.rpc("request_activity", buildJsonObject { put("p_request_id", requestId) })
             .decodeList<ActivityRow>()
             .map { ActivityEntry(it.action, millis(it.createdAt), it.actor, it.details) }
+    }
+
+    override suspend fun workload(): List<WorkerLoad> = guard(emptyList()) {
+        client.postgrest.rpc("worker_workload").decodeList<WorkloadRow>().map {
+            WorkerLoad(it.workerId, it.fullName, it.openVisits, it.overdue, it.highPriority, it.awaitingReview, it.completed30d)
+        }
     }
 }

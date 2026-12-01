@@ -43,6 +43,10 @@ stateDiagram-v2
 |---|---|---|
 | <img src="docs/screenshots/coordinator-inbox.png" width="250" alt="Coordinator inbox with summary card and filters"> | <img src="docs/screenshots/assign.png" width="250" alt="Assign request form"> | <img src="docs/screenshots/audit-log.png" width="250" alt="Audit log"> |
 
+| Team workload | Picking a worker | |
+|---|---|---|
+| <img src="docs/screenshots/team-workload.png" width="250" alt="Team workload: open, overdue and completed visits per support worker"> | <img src="docs/screenshots/worker-picker.png" width="250" alt="Worker picker listing the least busy worker first"> | |
+
 | Worker's visits | Completing a visit | Safeguarding review |
 |---|---|---|
 | <img src="docs/screenshots/worker-visits.png" width="250" alt="Support worker visit list"> | <img src="docs/screenshots/complete-visit.png" width="250" alt="Complete visit form"> | <img src="docs/screenshots/review.png" width="250" alt="Safeguarding review"> |
@@ -64,7 +68,7 @@ flowchart LR
         Auth["Supabase Auth"]
         subgraph Postgres
             RLS["Row-level security<br/>per role"]
-            RPC["transition_request()<br/>request_activity()"]
+            RPC["transition_request()<br/>request_activity()<br/>worker_workload()"]
             Tables[("requests · visits ·<br/>reviews · audit_log")]
         end
     end
@@ -85,7 +89,8 @@ flowchart LR
   - Android backups and device transfer are off.
   - Passwords live only in memory.
   - If your role changes on the server or your account is removed, you're signed out the next time you open the app.
-- **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and the ViewModels with real logic (new request, assign, bulk assign, complete visit, safeguarding review, registration checks) are unit-tested against an in-memory fake.
+- **Fair assignment.** `worker_workload()` gives coordinators every support worker's open, overdue, high-priority and recently completed visits in one query. It runs with the caller's row-level security and returns nothing to workers or residents. The Team tab suggests who's next in line, and the worker picker lists the least busy first.
+- **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and the ViewModels with real logic (new request, assign, bulk assign, complete visit, safeguarding review, registration checks, team workload) are unit-tested against an in-memory fake.
 
 ## Tech stack
 
@@ -95,7 +100,7 @@ flowchart LR
 | Architecture | ViewModel + StateFlow, a repository interface (`CareLinkData`) for testing |
 | Backend | Supabase: Postgres, Auth, row-level security, PL/pgSQL functions |
 | Client | supabase-kt 3.9 (Auth, PostgREST) on Ktor + OkHttp |
-| Tests | JUnit + kotlinx-coroutines-test (42 unit tests), pgTAP (39 database tests) |
+| Tests | JUnit + kotlinx-coroutines-test (46 unit tests), pgTAP (43 database tests) |
 | Build and CI | Gradle 9.8 version catalog, AGP 9.5, GitHub Actions (build, lint, unit and database tests) |
 
 ## Run it locally
@@ -157,7 +162,7 @@ app/src/main/java/com/example/carelink/
   ui/          screens by role (resident, coordinator, worker, reviewer, shared),
                shared components and the theme
 supabase/
-  migrations/  schema, row-level security, workflow and activity functions
+  migrations/  schema, row-level security, workflow, activity and workload functions
   tests/       pgTAP database tests
   seed.sql     demo users and requests (local only)
 ```
@@ -165,6 +170,5 @@ supabase/
 ## Roadmap
 
 - An updates feed for residents
-- A workload view for coordinators
 - Photos or a signature when a visit is completed
 - Search across requests

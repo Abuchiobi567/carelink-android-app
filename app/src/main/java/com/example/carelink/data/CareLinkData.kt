@@ -6,6 +6,7 @@ import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.data.models.WorkerLoad
 
 /**
  * What the ViewModels need from the backend. [com.example.carelink.data.remote.CareLinkRepository]
@@ -53,4 +54,7 @@ interface CareLinkData {
 
     /** One request's history, oldest first, trimmed to what the caller may see. */
     suspend fun activityFor(requestId: Long): List<ActivityEntry>
+
+    /** Every support worker's load, busiest first (coordinators and reviewers only). */
+    suspend fun workload(): List<WorkerLoad>
 }
