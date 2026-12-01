@@ -4,7 +4,7 @@
 -- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(39);
+select plan(43);
 
 -- ---------------------------------------------------------------- users
 -- signing up creates a RESIDENT profile; staff roles are then granted by
@@ -198,6 +198,26 @@ select ok(
   exists (select 1 from public.request_activity(:rid) where actor = 'Worker Demo' and action = 'COMPLETE_VISIT'),
   'staff see who did each step'
 );
+
+-- --------------------------------------------------------- worker workload
+select is(
+  (select count(*)::int from public.worker_workload()
+    where worker_id in ('44444444-4444-4444-4444-444444444444', '55555555-5555-5555-5555-555555555555')), 2,
+  'coordinators see a row for every support worker, busy or not'
+);
+select is(
+  (select open_visits from public.worker_workload() where worker_id = '44444444-4444-4444-4444-444444444444'),
+  (select count(*)::int from public.welfare_requests
+    where assigned_worker_id = '44444444-4444-4444-4444-444444444444' and status = 'ASSIGNED'),
+  'open visits match the worker''s assigned requests'
+);
+select ok(
+  (select sum(completed_30d) from public.worker_workload()
+    where worker_id in ('44444444-4444-4444-4444-444444444444', '55555555-5555-5555-5555-555555555555')) >= 2,
+  'visits completed this month are counted'
+);
+select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+select is((select count(*)::int from public.worker_workload()), 0, 'workers cannot see the team workload');
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 
 -- ---------------------------------------------------- draft audit trail

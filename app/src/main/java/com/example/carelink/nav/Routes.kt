@@ -29,6 +29,7 @@ object Routes {
     const val REVIEW_DETAIL = "review_detail/{requestId}"
     fun reviewDetail(requestId: Long) = "review_detail/$requestId"
 
+    const val TEAM = "team"
     const val AUDIT_LOG = "audit_log"
     const val SETTINGS = "settings"
 }

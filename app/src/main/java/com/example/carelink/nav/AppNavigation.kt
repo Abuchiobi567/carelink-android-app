@@ -36,6 +36,8 @@ import com.example.carelink.ui.coordinator.AssignTaskScreen
 import com.example.carelink.ui.coordinator.AssignTaskViewModel
 import com.example.carelink.ui.coordinator.CoordinatorInboxScreen
 import com.example.carelink.ui.coordinator.CoordinatorInboxViewModel
+import com.example.carelink.ui.coordinator.TeamWorkloadScreen
+import com.example.carelink.ui.coordinator.TeamWorkloadViewModel
 import com.example.carelink.ui.resident.RequestDetailScreen
 import com.example.carelink.ui.resident.RequestDetailViewModel
 import com.example.carelink.ui.resident.ResidentHomeScreen
@@ -265,6 +267,10 @@ fun AppNavigation(
                 onDecisionMade = { navController.popBackStack() },
                 onBack = { navController.popBackStack() }
             )
+        }
+
+        composable(Routes.TEAM) {
+            TeamWorkloadScreen(viewModel = viewModel { TeamWorkloadViewModel(app.repository) })
         }
 
         composable(Routes.AUDIT_LOG) {

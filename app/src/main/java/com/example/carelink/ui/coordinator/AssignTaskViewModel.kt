@@ -20,6 +20,8 @@ data class AssignState(
     val request: WelfareRequest? = null,
     val loaded: Boolean = false,
     val workers: List<User> = emptyList(),
+    /** Open visits per worker id, so the coordinator can spread the load. */
+    val openVisits: Map<String, Int> = emptyMap(),
     val worker: User? = null,
     val priority: String = Priority.MEDIUM,
     /** 0 = not picked yet. */
@@ -56,11 +58,13 @@ class AssignTaskViewModel(
         viewModelScope.launch {
             val req = data.findById(requestId)
             val workers = data.findWorkers()
+            val openVisits = data.workload().associate { it.workerId to it.openVisits }
             _state.update {
                 it.copy(
                     request = req,
                     loaded = true,
                     workers = workers,
+                    openVisits = openVisits,
                     priority = req?.priority ?: Priority.MEDIUM,
                     internalNotes = req?.internalNotes.orEmpty(),
                     groupTag = req?.groupTag.orEmpty(),
