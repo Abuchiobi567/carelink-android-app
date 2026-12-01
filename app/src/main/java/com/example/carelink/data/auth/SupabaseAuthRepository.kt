@@ -4,9 +4,13 @@ import com.example.carelink.data.models.Roles
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
 import com.example.carelink.data.remote.messageFor
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -65,6 +69,31 @@ class SupabaseAuthRepository(private val client: SupabaseClient) : AuthRepositor
         } catch (_: Exception) {
             // offline: the local session is cleared anyway
         }
+    }
+
+    // supabase-kt refreshes the access token before it expires; this fires
+    // only when that is no longer possible (signing out here sets isSignOut)
+    override val sessionEnded: Flow<Unit> = client.auth.sessionStatus
+        .filter { it is SessionStatus.NotAuthenticated && !it.isSignOut }
+        .map { }
+
+    override suspend fun checkAccount(): AccountCheck = try {
+        client.auth.awaitInitialization()
+        val authUser = client.auth.currentUserOrNull()
+        if (authUser == null) {
+            // no session: sessionEnded or the startup check deals with it
+            AccountCheck.Unknown
+        } else {
+            val profile = client.from("profiles")
+                .select { filter { eq("id", authUser.id) } }
+                .decodeSingleOrNull<ProfileRow>()
+            if (profile == null || profile.role !in Roles.ALL) AccountCheck.Removed
+            else AccountCheck.Active(profile.role)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        AccountCheck.Unknown
     }
 
     /** Reads the signed-in user's profile (and so their role) from the server. */

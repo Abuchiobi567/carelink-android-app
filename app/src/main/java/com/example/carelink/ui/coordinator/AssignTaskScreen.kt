@@ -11,39 +11,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
-import com.example.carelink.data.models.User
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.domain.WorkflowAction
+import com.example.carelink.ui.components.RadioOption
 import com.example.carelink.ui.components.WorkerDropdown
 import com.example.carelink.util.DateTimeFormat
-import com.example.carelink.util.MILLIS_PER_DAY
-import com.example.carelink.data.remote.CareLinkRepository
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import com.example.carelink.domain.Actor
-import com.example.carelink.domain.RequestWorkflow
-import com.example.carelink.domain.WorkflowAction
 
 // quick-pick deadline options - simpler than a date picker and covers the
 // usual response windows for welfare check-ins
@@ -58,45 +47,13 @@ private val deadlineChoices = listOf(
 
 @Composable
 fun AssignTaskScreen(
-    requestId: Long,
-    repository: CareLinkRepository,
-    actor: Actor,
+    viewModel: AssignTaskViewModel,
     onAssigned: () -> Unit,
     onBack: () -> Unit
 ) {
-    var request by remember { mutableStateOf<WelfareRequest?>(null) }
-    var workers by remember { mutableStateOf<List<User>>(emptyList()) }
-    var selectedWorker by remember { mutableStateOf<User?>(null) }
-    var priority by remember { mutableStateOf(Priority.MEDIUM) }
-    // 0 means "not picked yet"
-    var deadlineDays by remember { mutableStateOf(0) }
-    var internalNotes by remember { mutableStateOf("") }
-    var groupTag by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var closeReason by rememberSaveable { mutableStateOf("") }
-    var closeSummary by rememberSaveable { mutableStateOf("") }
-    var closeError by remember { mutableStateOf<String?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(requestId) {
-        val req = repository.findById(requestId)
-        request = req
-        workers = repository.findWorkers()
-        if (req != null) {
-            priority = req.priority
-            internalNotes = req.internalNotes
-            groupTag = req.groupTag
-            if (RequestWorkflow.can(actor, req, WorkflowAction.START_REVIEW)) {
-                if (repository.startReview(requestId)) {
-                    request = repository.findById(requestId)
-                }
-            }
-        }
-        loaded = true
-    }
-
-    val req = request
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val actor = viewModel.actor
+    val req = state.request
 
     Column(
         modifier = Modifier
@@ -118,8 +75,9 @@ fun AssignTaskScreen(
 
         if (req == null) {
             Spacer(modifier = Modifier.height(16.dp))
-            Text(text = if (loaded) "Request not found" else "Loading...")
-        } else {
+            Text(text = if (state.loaded) "Request not found" else "Loading...")
+            return@Column
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -128,9 +86,8 @@ fun AssignTaskScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // offer only what the workflow allows this coordinator to do now
-        val canAssign = RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN) ||
-            RequestWorkflow.can(actor, req, WorkflowAction.REASSIGN)
-        val canClose = RequestWorkflow.can(actor, req, WorkflowAction.CLOSE)
+        val canAssign = state.can(actor, WorkflowAction.ASSIGN) || state.can(actor, WorkflowAction.REASSIGN)
+        val canClose = state.can(actor, WorkflowAction.CLOSE)
         if (!canAssign && !canClose) {
             Text(
                 text = "Nothing to do here: this request is " +
@@ -139,118 +96,89 @@ fun AssignTaskScreen(
             )
         }
 
+        // opening a request no longer changes its status (G9); a coordinator
+        // can say they're on it, or go straight to assigning
+        if (state.can(actor, WorkflowAction.START_REVIEW)) {
+            OutlinedButton(
+                onClick = viewModel::startReview,
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Mark as under review")
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
         if (canAssign) {
-        SectionLabel("Priority")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Priority.ALL.forEach { option ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(end = 12.dp)
-                ) {
-                    RadioButton(
-                        selected = priority == option,
-                        onClick = { priority = option }
+            SectionLabel("Priority")
+            Row {
+                Priority.ALL.forEach { option ->
+                    RadioOption(
+                        label = option.lowercase().replaceFirstChar { it.uppercase() },
+                        selected = state.priority == option,
+                        onSelect = { viewModel.setPriority(option) }
                     )
-                    Text(text = option.lowercase().replaceFirstChar { it.uppercase() })
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-        SectionLabel("Response deadline")
-        Column {
-            deadlineChoices.forEach { option ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                ) {
-                    RadioButton(
-                        selected = deadlineDays == option.days,
-                        onClick = { deadlineDays = option.days }
+            SectionLabel("Response deadline")
+            Column {
+                deadlineChoices.forEach { option ->
+                    RadioOption(
+                        label = option.label,
+                        selected = state.deadlineDays == option.days,
+                        onSelect = { viewModel.setDeadlineDays(option.days) }
                     )
-                    Text(text = option.label, modifier = Modifier.padding(start = 4.dp))
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-        SectionLabel("Assign to Support Worker")
-        WorkerDropdown(
-            workers = workers,
-            selected = selectedWorker,
-            onSelected = { selectedWorker = it }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = internalNotes,
-            onValueChange = { internalNotes = it },
-            label = { Text("Internal notes (visible to coordinators only)") },
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = groupTag,
-            onValueChange = { groupTag = it },
-            label = { Text("Group tag (optional, e.g. address)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (errorMessage != null) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = errorMessage ?: "",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium
+            SectionLabel("Assign to Support Worker")
+            WorkerDropdown(
+                workers = state.workers,
+                selected = state.worker,
+                onSelected = viewModel::setWorker
             )
-        }
 
-        Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-        Button(
-            onClick = {
-                errorMessage = null
-                if (selectedWorker == null) {
-                    errorMessage = "Please choose a Support Worker"
-                    return@Button
-                }
-                if (deadlineDays <= 0) {
-                    errorMessage = "Please pick a deadline"
-                    return@Button
-                }
-                val workerSnapshot = selectedWorker!!
-                scope.launch {
-                    val now = System.currentTimeMillis()
-                    val deadlineMillis = now + deadlineDays.toLong() * MILLIS_PER_DAY
-                    // ASSIGN for new requests, REASSIGN (re-visit) for escalated ones
-                    val ok = repository.assign(
-                        requestId = requestId,
-                        currentStatus = req.status,
-                        workerId = workerSnapshot.id,
-                        priority = priority,
-                        deadlineMillis = deadlineMillis,
-                        internalNotes = internalNotes
-                    )
-                    if (!ok) {
-                        errorMessage = "This request can't be assigned (it may already be in progress)"
-                        return@launch
-                    }
-                    repository.setGroupTag(requestId, groupTag)
-                    onAssigned()
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (isEscalated) "Assign re-visit" else "Assign")
+            OutlinedTextField(
+                value = state.internalNotes,
+                onValueChange = viewModel::setInternalNotes,
+                label = { Text("Internal notes (staff only)") },
+                supportingText = { Text("Coordinators, reviewers and the assigned worker see these; the resident doesn't") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = state.groupTag,
+                onValueChange = viewModel::setGroupTag,
+                label = { Text("Group tag (optional, e.g. address)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            state.assignError?.let {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(text = it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Button(
+                onClick = { viewModel.assign(onAssigned) },
+                enabled = !state.busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isEscalated) "Assign re-visit" else "Assign")
+            }
         }
-        } // end if (canAssign)
 
         // an escalated case either goes back for a re-visit (above) or is closed
         // because another service has taken it on
@@ -267,47 +195,29 @@ fun AssignTaskScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
-                value = closeReason,
-                onValueChange = { closeReason = it; closeError = null },
+                value = state.closeReason,
+                onValueChange = viewModel::setCloseReason,
                 label = { Text("Reason for closing (required)") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
-                value = closeSummary,
-                onValueChange = { closeSummary = it },
+                value = state.closeSummary,
+                onValueChange = viewModel::setCloseSummary,
                 label = { Text("Message for the resident (optional)") },
                 supportingText = { Text("Shown to the resident; staff notes are not") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-            if (closeError != null) {
+            state.closeError?.let {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = closeError ?: "",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Text(text = it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(
-                onClick = {
-                    closeError = null
-                    val reason = closeReason.trim()
-                    if (reason.isEmpty()) {
-                        closeError = "Please say why the case is being closed"
-                        return@OutlinedButton
-                    }
-                    scope.launch {
-                        val ok = repository.close(requestId, reason, closeSummary)
-                        if (!ok) {
-                            closeError = "This case can no longer be closed"
-                            return@launch
-                        }
-                        onAssigned()
-                    }
-                },
+                onClick = { viewModel.close(onAssigned) },
+                enabled = !state.busy,
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.error
                 ),
@@ -318,7 +228,6 @@ fun AssignTaskScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-        } // end else (req != null)
     }
 }
 

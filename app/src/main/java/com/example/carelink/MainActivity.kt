@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.example.carelink.data.remote.SupabaseProvider
 import com.example.carelink.nav.AppNavigation
 import com.example.carelink.ui.theme.CareLinkTheme
+import kotlinx.coroutines.launch
 
 // single activity - compose handles every screen
 class MainActivity : ComponentActivity() {
@@ -88,8 +90,10 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 app.repository.errors.collect { snackbar.showSnackbar(it) }
                             }
+                            val scope = rememberCoroutineScope()
                             AppNavigation(
-                                onThemeChanged = { newOverride -> darkOverride = newOverride }
+                                onThemeChanged = { newOverride -> darkOverride = newOverride },
+                                onNotice = { scope.launch { snackbar.showSnackbar(it) } }
                             )
                             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                         }

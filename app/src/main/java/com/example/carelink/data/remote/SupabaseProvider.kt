@@ -1,6 +1,8 @@
 package com.example.carelink.data.remote
 
+import android.content.Context
 import com.example.carelink.BuildConfig
+import com.example.carelink.data.auth.EncryptedSessionManager
 import com.example.carelink.domain.WorkflowAction
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
@@ -15,9 +17,16 @@ import kotlinx.serialization.json.put
  * The app's single Supabase client. The URL and publishable key come from
  * local.properties via BuildConfig (see app/build.gradle.kts), so no project
  * keys live in git. Until they're set, [isConfigured] is false and the app
- * keeps using its local SQLite database.
+ * shows a setup message instead.
  */
 object SupabaseProvider {
+
+    private lateinit var appContext: Context
+
+    /** Called once from CareLinkApplication.onCreate, before [client] is used. */
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
 
     val isConfigured: Boolean =
         BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()
@@ -28,7 +37,10 @@ object SupabaseProvider {
             supabaseUrl = BuildConfig.SUPABASE_URL,
             supabaseKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
         ) {
-            install(Auth)
+            install(Auth) {
+                // tokens are stored encrypted, not as plain JSON (G11)
+                sessionManager = EncryptedSessionManager(appContext)
+            }
             install(Postgrest)
         }
     }
