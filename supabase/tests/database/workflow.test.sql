@@ -4,7 +4,7 @@
 -- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(35);
 
 -- ---------------------------------------------------------------- users
 -- signing up creates a RESIDENT profile; staff roles are then granted by
@@ -169,7 +169,7 @@ select throws_ok(
 );
 select is(
   (select array_agg(action order by id) from public.audit_log where request_id = :rid),
-  array['SUBMIT', 'ASSIGN', 'COMPLETE_VISIT', 'ESCALATE', 'REASSIGN', 'COMPLETE_VISIT', 'VERIFY'],
+  array['DRAFT_CREATED', 'DRAFT_UPDATED', 'SUBMIT', 'ASSIGN', 'COMPLETE_VISIT', 'ESCALATE', 'REASSIGN', 'COMPLETE_VISIT', 'VERIFY'],
   'every step is in the audit log, in order'
 );
 
@@ -181,7 +181,24 @@ select throws_ok(
 );
 select is((select count(*)::int from public.audit_log), 0, 'residents cannot read the audit log');
 
+-- ---------------------------------------------------- draft audit trail
+insert into public.welfare_requests (resident_id, title)
+values ('11111111-1111-1111-1111-111111111111', 'Throwaway draft') returning id as did \gset
+update public.welfare_requests set title = 'Throwaway draft, edited' where id = :did;
+with gone as (delete from public.welfare_requests where id = :did returning id)
+select is((select count(*)::int from gone), 1, 'a resident can delete their own draft');
+
 reset role;
+select is(
+  (select array_agg(action order by id) from public.audit_log where request_id = :did),
+  array['DRAFT_CREATED', 'DRAFT_UPDATED', 'DRAFT_DELETED'],
+  'creating, editing and deleting a draft are audited, and the history outlives the draft'
+);
+select is(
+  (select count(*)::int from public.audit_log where request_id = :did and actor_id = '11111111-1111-1111-1111-111111111111'), 3,
+  'draft audit rows name the resident'
+);
+
 select throws_ok(
   'delete from public.audit_log',
   'P0001', 'audit_log is append-only', 'not even the owner can delete audit rows'
