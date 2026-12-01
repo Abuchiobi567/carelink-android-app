@@ -4,7 +4,7 @@
 -- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(35);
+select plan(39);
 
 -- ---------------------------------------------------------------- users
 -- signing up creates a RESIDENT profile; staff roles are then granted by
@@ -180,6 +180,25 @@ select throws_ok(
   '42501', null, 'users cannot change their own role'
 );
 select is((select count(*)::int from public.audit_log), 0, 'residents cannot read the audit log');
+
+-- --------------------------------------------------- request activity feed
+select is(
+  (select count(*)::int from public.request_activity(:rid)), 9,
+  'the resident sees every step of their own request'
+);
+select is(
+  (select count(*)::int from public.request_activity(:rid)
+    where details <> '' or actor not in ('You', 'A care coordinator', 'A support worker', 'A safeguarding reviewer')), 0,
+  'the resident sees roles, not staff names or internal details'
+);
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+select is((select count(*)::int from public.request_activity(:rid)), 0, 'another resident sees nothing');
+select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
+select ok(
+  exists (select 1 from public.request_activity(:rid) where actor = 'Worker Demo' and action = 'COMPLETE_VISIT'),
+  'staff see who did each step'
+);
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 
 -- ---------------------------------------------------- draft audit trail
 insert into public.welfare_requests (resident_id, title)

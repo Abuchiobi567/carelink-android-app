@@ -1,74 +1,56 @@
 package com.example.carelink.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.domain.RequestWorkflow
 
-// list item used by the resident home and the coordinator inbox
+/**
+ * The request card used by every list: status (and optionally priority) on
+ * top, the title, "category · address", then the deadline. [action] puts a
+ * button at the bottom right, e.g. the coordinator's Assign.
+ */
 @Composable
 fun RequestRow(
     request: WelfareRequest,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showPriority: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = request.title.ifBlank { "(Untitled draft)" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                StatusBadge(status = request.status)
-            }
+    CareCard(modifier = modifier, onClick = onClick) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatusBadge(status = request.status)
+            if (showPriority && request.priority.isNotBlank()) PriorityBadge(request.priority)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = request.title.ifBlank { "(Untitled draft)" },
+            style = MaterialTheme.typography.titleMedium
+        )
+        val meta = listOf(request.category, request.address).filter { it.isNotBlank() }.joinToString(" · ")
+        if (meta.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
-            if (request.category.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = request.category,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            if (request.address.isNotBlank()) {
-                Text(
-                    text = request.address,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // only show the deadline pill once a deadline is set and the case is still open
-            if (request.deadlineMillis != null && request.status !in RequestWorkflow.TERMINAL) {
-                Spacer(modifier = Modifier.height(8.dp))
-                DeadlineChip(deadlineMillis = request.deadlineMillis)
+        // a deadline only matters while the case is still open
+        val deadline = request.deadlineMillis?.takeIf { request.status !in RequestWorkflow.TERMINAL }
+        if (deadline != null || action != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (deadline != null) DeadlineChip(deadlineMillis = deadline)
+                Spacer(Modifier.weight(1f))
+                action?.invoke()
             }
         }
     }

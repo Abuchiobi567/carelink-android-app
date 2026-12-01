@@ -1,5 +1,8 @@
 package com.example.carelink.ui.reviewer
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.carelink.ui.components.CareCard
+import com.example.carelink.ui.components.DetailTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -134,18 +137,9 @@ fun ReviewDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
     ) {
-        TextButton(onClick = onBack) { Text("< Back") }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Safeguarding Review",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
+        DetailTopBar(title = "Safeguarding review", onBack = onBack)
 
         val req = state.request
         if (req == null) {
@@ -258,7 +252,7 @@ private fun EscalateForm(
     onCancel: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = "Escalation reason",
@@ -331,7 +325,7 @@ private fun EscalateForm(
 
 @Composable
 private fun SummaryCard(req: WelfareRequest) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -360,14 +354,14 @@ private fun SummaryCard(req: WelfareRequest) {
 
 @Composable
 private fun VisitCard(visit: Visit?) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (visit == null) {
                 Text(text = "No visit recorded", style = MaterialTheme.typography.bodyMedium)
-                return@Card
+                return@CareCard
             }
             Text(
                 text = "Worker's notes",
@@ -395,7 +389,7 @@ private fun VisitCard(visit: Visit?) {
 
 @Composable
 private fun PastReviewCard(review: Review) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)

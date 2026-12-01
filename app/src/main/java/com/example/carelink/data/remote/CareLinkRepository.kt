@@ -3,6 +3,7 @@
 package com.example.carelink.data.remote
 
 import com.example.carelink.data.CareLinkData
+import com.example.carelink.data.models.ActivityEntry
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
@@ -118,6 +119,14 @@ private data class AuditRow(
     @SerialName("request_id") val requestId: Long? = null,
     val details: String = "",
     @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+private data class ActivityRow(
+    val action: String,
+    @SerialName("created_at") val createdAt: String,
+    val actor: String,
+    val details: String,
 )
 
 private fun millis(iso: String): Long = Instant.parse(iso).toEpochMilliseconds()
@@ -386,5 +395,12 @@ class CareLinkRepository(private val client: SupabaseClient) : CareLinkData {
         }.decodeList<AuditRow>().map {
             AuditEntry(it.id, it.actorId, it.action, it.requestId, millis(it.createdAt), it.details)
         }
+    }
+
+    // request_activity() decides what each caller sees (names for staff, roles for the resident)
+    override suspend fun activityFor(requestId: Long): List<ActivityEntry> = guard(emptyList()) {
+        client.postgrest.rpc("request_activity", buildJsonObject { put("p_request_id", requestId) })
+            .decodeList<ActivityRow>()
+            .map { ActivityEntry(it.action, millis(it.createdAt), it.actor, it.details) }
     }
 }

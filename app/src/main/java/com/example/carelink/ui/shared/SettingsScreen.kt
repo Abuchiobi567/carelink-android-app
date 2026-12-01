@@ -1,18 +1,30 @@
 package com.example.carelink.ui.shared
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,123 +33,122 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.carelink.data.SessionManager
+import com.example.carelink.data.models.Roles
+import com.example.carelink.ui.components.CareCard
+import com.example.carelink.ui.components.ScreenHeader
 import com.example.carelink.util.NotificationsHelper
 
-// stable identifiers for the three theme choices
-private const val THEME_SYSTEM = "system"
-private const val THEME_LIGHT = "light"
-private const val THEME_DARK = "dark"
+private enum class ThemeChoice(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
+/** The Account tab: who is signed in, appearance, notifications and sign out. */
 @Composable
 fun SettingsScreen(
     sessionManager: SessionManager,
     onThemeChanged: (Boolean?) -> Unit,
-    onBack: () -> Unit
+    onSignOut: () -> Unit,
 ) {
     val context = LocalContext.current
-    val initial = when (sessionManager.getDarkModeOverride()) {
-        true -> THEME_DARK
-        false -> THEME_LIGHT
-        null -> THEME_SYSTEM
+    var theme by remember {
+        mutableStateOf(
+            when (sessionManager.getDarkModeOverride()) {
+                true -> ThemeChoice.DARK
+                false -> ThemeChoice.LIGHT
+                null -> ThemeChoice.SYSTEM
+            }
+        )
     }
-    var selected by remember { mutableStateOf(initial) }
+    val name = sessionManager.getUserName()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TextButton(onClick = onBack) { Text("< Back") }
+        ScreenHeader(title = "Account")
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Appearance",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                ThemeOption(
-                    label = "Follow system",
-                    selected = selected == THEME_SYSTEM,
-                    onClick = {
-                        selected = THEME_SYSTEM
-                        sessionManager.clearThemeOverride()
-                        onThemeChanged(null)
-                    }
-                )
-                ThemeOption(
-                    label = "Light",
-                    selected = selected == THEME_LIGHT,
-                    onClick = {
-                        selected = THEME_LIGHT
-                        sessionManager.setDarkMode(false)
-                        onThemeChanged(false)
-                    }
-                )
-                ThemeOption(
-                    label = "Dark",
-                    selected = selected == THEME_DARK,
-                    onClick = {
-                        selected = THEME_DARK
-                        sessionManager.setDarkMode(true)
-                        onThemeChanged(true)
-                    }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Notifications",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "CareLink can send you a confirmation when a welfare request is submitted.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { NotificationsHelper.sendSubmissionConfirmation(context, "Test request") }
+        CareCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Send a test notification")
+                    Text(initials(name), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(name.ifBlank { "Signed in" }, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        sessionManager.getUserEmail(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        Roles.displayName(sessionManager.getUserRole()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
+
+        CareCard {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ThemeChoice.entries.forEachIndexed { index, choice ->
+                    SegmentedButton(
+                        selected = theme == choice,
+                        onClick = {
+                            theme = choice
+                            when (choice) {
+                                ThemeChoice.SYSTEM -> sessionManager.clearThemeOverride()
+                                ThemeChoice.LIGHT -> sessionManager.setDarkMode(false)
+                                ThemeChoice.DARK -> sessionManager.setDarkMode(true)
+                            }
+                            onThemeChanged(
+                                when (choice) {
+                                    ThemeChoice.SYSTEM -> null
+                                    ThemeChoice.LIGHT -> false
+                                    ThemeChoice.DARK -> true
+                                }
+                            )
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, ThemeChoice.entries.size)
+                    ) { Text(choice.label) }
+                }
+            }
+        }
+
+        CareCard {
+            Text("Notifications", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "CareLink can confirm on this phone when a welfare request is submitted.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { NotificationsHelper.sendSubmissionConfirmation(context, "Test request") }) {
+                Text("Send a test notification")
+            }
+        }
+
+        OutlinedButton(
+            onClick = onSignOut,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp)
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.width(8.dp))
+            Text("Sign out", color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 
-@Composable
-private fun ThemeOption(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp)
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = onClick
-        )
-        Text(text = label, modifier = Modifier.padding(start = 4.dp))
-    }
-}
+private fun initials(name: String): String =
+    name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "?" }
