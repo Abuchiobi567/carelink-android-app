@@ -48,7 +48,9 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # a fixed version: resolving "latest" calls the GitHub API, which
+          # can hit its rate limit and fail the job for no code reason
+          version: 3.4.0
 
       - name: Apply migrations to a local Postgres
         run: supabase db start
