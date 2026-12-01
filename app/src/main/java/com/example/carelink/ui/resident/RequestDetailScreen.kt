@@ -1,5 +1,8 @@
 package com.example.carelink.ui.resident
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.carelink.ui.components.CareCard
+import com.example.carelink.ui.components.DetailTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,14 +26,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.carelink.data.CareLinkData
+import com.example.carelink.data.models.ActivityEntry
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.domain.RequestWorkflow
 import com.example.carelink.ui.common.RefreshOnResume
+import com.example.carelink.ui.components.ActivityTimeline
 import com.example.carelink.ui.components.DeadlineChip
-import com.example.carelink.ui.components.StatusTimeline
+import com.example.carelink.ui.components.visibleActivity
+import com.example.carelink.ui.components.ProgressSegments
+import com.example.carelink.ui.components.progressFor
 import com.example.carelink.util.DateTimeFormat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +48,7 @@ data class RequestDetailState(
     val request: WelfareRequest? = null,
     val visit: Visit? = null,
     val review: Review? = null,
+    val activity: List<ActivityEntry> = emptyList(),
     val loaded: Boolean = false,
 )
 
@@ -59,7 +67,8 @@ class RequestDetailViewModel(
             // staff only: row-level security returns nothing to residents (G12)
             val visit = data.latestVisit(requestId)
             val review = data.reviewsFor(requestId).firstOrNull()
-            _state.value = RequestDetailState(request, visit, review, loaded = true)
+            val activity = visibleActivity(data.activityFor(requestId))
+            _state.value = RequestDetailState(request, visit, review, activity, loaded = true)
         }
     }
 }
@@ -80,9 +89,9 @@ fun RequestDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
     ) {
-        TextButton(onClick = onBack) { Text("< Back") }
+        DetailTopBar(title = "Request", onBack = onBack)
 
         val req = request
         if (req == null) {
@@ -95,18 +104,24 @@ fun RequestDetailScreen(
 
             Text(
                 text = req.title.ifBlank { "(Untitled request)" },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                style = MaterialTheme.typography.headlineSmall
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             SectionLabel("Progress")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    StatusTimeline(currentStatus = req.status)
+            CareCard {
+                val progress = progressFor(req.status)
+                Text(progress.headline, style = MaterialTheme.typography.titleMedium)
+                if (progress.detail.isNotBlank()) {
+                    Text(
+                        progress.detail.replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                ProgressSegments(progress)
             }
 
             // a finished case can't be overdue
@@ -115,10 +130,18 @@ fun RequestDetailScreen(
                 DeadlineChip(deadlineMillis = req.deadlineMillis)
             }
 
+            if (state.activity.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                SectionLabel("What's happened")
+                CareCard {
+                    ActivityTimeline(state.activity)
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             SectionLabel("Request details")
-            Card(modifier = Modifier.fillMaxWidth()) {
+            CareCard(contentPadding = PaddingValues(0.dp)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LabelledValue("Category", req.category.ifBlank { "—" })
                     LabelledValue("Address", req.address.ifBlank { "—" })
@@ -135,7 +158,7 @@ fun RequestDetailScreen(
             if (req.residentSummary.isNotBlank()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SectionLabel("Update from CareLink")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                CareCard(contentPadding = PaddingValues(0.dp)) {
                     Text(
                         text = req.residentSummary,
                         style = MaterialTheme.typography.bodyMedium,
@@ -148,7 +171,7 @@ fun RequestDetailScreen(
             if (visit != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SectionLabel("Visit outcome")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                CareCard(contentPadding = PaddingValues(0.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LabelledValue("Notes", visit?.outcomeNotes?.ifBlank { "—" } ?: "—")
                         LabelledValue("Completed at", DateTimeFormat.dateTime(visit.completedAt))
@@ -160,7 +183,7 @@ fun RequestDetailScreen(
             if (review != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SectionLabel("Safeguarding decision")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                CareCard(contentPadding = PaddingValues(0.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LabelledValue("Decision", RequestStatus.displayName(review.decision))
                         if (review.reason.isNotBlank()) {
@@ -181,8 +204,6 @@ private fun SectionLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(bottom = 6.dp)
     )
 }

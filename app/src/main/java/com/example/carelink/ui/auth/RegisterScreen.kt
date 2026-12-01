@@ -43,20 +43,11 @@ fun RegisterScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "Create your account",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "Residents and carers can sign up here",
-            style = MaterialTheme.typography.bodyMedium
-        )
+        BrandHeader(title = "Create your account", subtitle = "For residents and the people who care for them")
 
         Spacer(modifier = Modifier.height(24.dp))
 
@@ -65,6 +56,7 @@ fun RegisterScreen(
             onValueChange = viewModel::setName,
             label = { Text("Full name") },
             singleLine = true,
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -79,6 +71,7 @@ fun RegisterScreen(
                 keyboardType = KeyboardType.Email,
                 capitalization = KeyboardCapitalization.None
             ),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -91,6 +84,7 @@ fun RegisterScreen(
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -103,6 +97,7 @@ fun RegisterScreen(
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -120,11 +115,11 @@ fun RegisterScreen(
         Button(
             onClick = {
                 viewModel.register { user ->
-                    sessionManager.saveSession(user.id, user.role)
+                    sessionManager.saveSession(user)
                     onRegistered()
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
             enabled = !form.busy
         ) {
             Text(if (form.busy) "Creating account..." else "Create account")

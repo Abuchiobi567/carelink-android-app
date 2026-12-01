@@ -1,5 +1,14 @@
 package com.example.carelink.ui.shared
 
+import com.example.carelink.ui.components.ScreenHeader
+import com.example.carelink.ui.components.CareCard
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,76 +88,61 @@ class AuditLogViewModel(private val data: CareLinkData) : ViewModel() {
     fun setActorSearch(text: String) = _state.update { it.copy(actorSearch = text) }
 }
 
+/** "DRAFT_CREATED" -> "Draft created". */
+internal fun humanAction(action: String): String =
+    action.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+
 @Composable
-fun AuditLogScreen(
-    viewModel: AuditLogViewModel,
-    onBack: () -> Unit
-) {
+fun AuditLogScreen(viewModel: AuditLogViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val filtered = state.filtered
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        TextButton(onClick = onBack) { Text("< Back") }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Audit Log",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "Every action recorded by the system, newest first",
-            style = MaterialTheme.typography.bodyMedium
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ActionFilterMenu(
-                current = state.actionFilter,
-                options = listOf<String?>(null) + state.knownActions,
-                onSelect = viewModel::setActionFilter,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = state.actorSearch,
-                onValueChange = viewModel::setActorSearch,
-                label = { Text("Search user") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
+        item(key = "header") {
+            ScreenHeader(title = "Audit log", eyebrow = "Every action, newest first")
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (state.loading) {
-            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        } else if (filtered.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(32.dp),
-                contentAlignment = Alignment.Center
+        item(key = "filters") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "No matching audit entries")
+                OutlinedTextField(
+                    value = state.actorSearch,
+                    onValueChange = viewModel::setActorSearch,
+                    placeholder = { Text("Search by person") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.weight(1f)
+                )
+                ActionFilterMenu(
+                    current = state.actionFilter,
+                    options = listOf<String?>(null) + state.knownActions,
+                    onSelect = viewModel::setActionFilter
+                )
             }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(filtered, key = { it.id }) { entry ->
-                    AuditRow(
-                        entry = entry,
-                        actorName = state.nameOf(entry)
-                    )
+        }
+        when {
+            state.loading -> item(key = "loading") {
+                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
+            }
+            filtered.isEmpty() -> item(key = "empty") {
+                Text(
+                    text = "No entries match.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+            else -> items(filtered, key = { it.id }) { entry ->
+                AuditRow(entry = entry, actorName = state.nameOf(entry))
             }
         }
     }
@@ -159,23 +153,19 @@ private fun ActionFilterMenu(
     current: String?,
     options: List<String?>,
     onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        OutlinedButton(
+    Box {
+        FilterChip(
+            selected = current != null,
             onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(text = "Action: ${current ?: "All"}")
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
+            label = { Text(current?.let(::humanAction) ?: "All actions") },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) }
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option ?: "All") },
+                    text = { Text(option?.let(::humanAction) ?: "All actions") },
                     onClick = {
                         onSelect(option)
                         expanded = false
@@ -188,33 +178,30 @@ private fun ActionFilterMenu(
 
 @Composable
 private fun AuditRow(entry: AuditEntry, actorName: String) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+    CareCard(contentPadding = PaddingValues(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = entry.action,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "$actorName  ·  ${DateTimeFormat.dateTime(entry.timestampMillis)}",
-                style = MaterialTheme.typography.labelMedium
+                text = humanAction(entry.action),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
             )
             if (entry.targetRequestId != null) {
                 Text(
-                    text = "Request #${entry.targetRequestId}",
-                    style = MaterialTheme.typography.labelMedium
+                    text = "#${entry.targetRequestId}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (entry.details.isNotBlank()) {
-                Text(
-                    text = entry.details,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "$actorName · ${DateTimeFormat.dateTime(entry.timestampMillis)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (entry.details.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(text = entry.details, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

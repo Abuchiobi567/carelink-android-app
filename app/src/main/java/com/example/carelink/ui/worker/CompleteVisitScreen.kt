@@ -1,5 +1,8 @@
 package com.example.carelink.ui.worker
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.carelink.ui.components.CareCard
+import com.example.carelink.ui.components.DetailTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -106,18 +109,9 @@ fun CompleteVisitScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
     ) {
-        TextButton(onClick = onBack) { Text("< Back") }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Complete Visit",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
+        DetailTopBar(title = "Complete visit", onBack = onBack)
 
         val req = state.request
         if (req == null) {
@@ -194,7 +188,7 @@ private fun TimerSection(
     onStart: () -> Unit,
     onClear: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
             if (startedAtMillis <= 0L) {
                 Text(
@@ -227,7 +221,7 @@ private fun TimerSection(
 
 @Composable
 private fun SummaryCard(req: WelfareRequest) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)

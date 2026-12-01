@@ -1,5 +1,8 @@
 package com.example.carelink.ui.coordinator
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.carelink.ui.components.CareCard
+import com.example.carelink.ui.components.DetailTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,19 +62,10 @@ fun AssignTaskScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
     ) {
-        TextButton(onClick = onBack) { Text("< Back") }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
         val isEscalated = req?.status == RequestStatus.ESCALATED
-        Text(
-            text = if (isEscalated) "Escalated Case" else "Assign Welfare Request",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
+        DetailTopBar(title = if (isEscalated) "Escalated case" else "Assign request", onBack = onBack)
 
         if (req == null) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -234,7 +228,7 @@ fun AssignTaskScreen(
 // short read-only summary of the request the coordinator is acting on
 @Composable
 private fun SummaryCard(req: WelfareRequest) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    CareCard(contentPadding = PaddingValues(0.dp)) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)

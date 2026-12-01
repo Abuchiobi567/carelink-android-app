@@ -43,20 +43,11 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "CareLink",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "Sign in to continue",
-            style = MaterialTheme.typography.bodyMedium
-        )
+        BrandHeader(title = "Welcome to CareLink", subtitle = "Welfare checks for the people you care about")
 
         Spacer(modifier = Modifier.height(32.dp))
 
@@ -69,6 +60,7 @@ fun LoginScreen(
                 keyboardType = KeyboardType.Email,
                 capitalization = KeyboardCapitalization.None
             ),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -81,6 +73,7 @@ fun LoginScreen(
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -98,11 +91,11 @@ fun LoginScreen(
         Button(
             onClick = {
                 viewModel.signIn { user ->
-                    sessionManager.saveSession(user.id, user.role)
+                    sessionManager.saveSession(user)
                     onLoginSuccess(user.role)
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
             enabled = !form.busy
         ) {
             Text(if (form.busy) "Signing in..." else "Sign in")
