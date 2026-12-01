@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -20,51 +21,71 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.example.carelink.data.CareLinkData
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.util.DateTimeFormat
-import com.example.carelink.data.remote.CareLinkRepository
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class AuditLogState(
+    val entries: List<AuditEntry> = emptyList(),
+    val actorNames: Map<String, String> = emptyMap(),
+    val loading: Boolean = true,
+    val actionFilter: String? = null,
+    val actorSearch: String = "",
+) {
+    val knownActions: List<String> get() = entries.map { it.action }.toSet().sorted()
+
+    fun nameOf(entry: AuditEntry): String =
+        entry.actorUserId?.let { actorNames[it] } ?: "Removed account"
+
+    val filtered: List<AuditEntry> get() = entries.filter { entry ->
+        (actionFilter == null || entry.action == actionFilter) &&
+            (actorSearch.isBlank() || nameOf(entry).contains(actorSearch, ignoreCase = true))
+    }
+}
+
+/** The server's audit log with names resolved; filter and search survive rotation. */
+class AuditLogViewModel(private val data: CareLinkData) : ViewModel() {
+
+    private val _state = MutableStateFlow(AuditLogState())
+    val state: StateFlow<AuditLogState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val entries = data.auditLog()
+            val ids = entries.mapNotNull { it.actorUserId }.toSet()
+            val users = data.findUsers(ids)
+            val names = ids.associateWith { users[it]?.name ?: "Unknown user" }
+            _state.update { it.copy(entries = entries, actorNames = names, loading = false) }
+        }
+    }
+
+    fun setActionFilter(action: String?) = _state.update { it.copy(actionFilter = action) }
+    fun setActorSearch(text: String) = _state.update { it.copy(actorSearch = text) }
+}
 
 @Composable
 fun AuditLogScreen(
-    repository: CareLinkRepository,
+    viewModel: AuditLogViewModel,
     onBack: () -> Unit
 ) {
-    var entries by remember { mutableStateOf<List<AuditEntry>>(emptyList()) }
-    // simple in-memory cache so we don't hit the users table on every row
-    var actorNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var actionFilter by remember { mutableStateOf<String?>(null) }
-    var actorSearch by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        val all = repository.auditLog()
-        entries = all
-        val ids = all.mapNotNull { it.actorUserId }.toSet()
-        val users = repository.findUsers(ids)
-        actorNames = ids.associateWith { users[it]?.name ?: "Unknown user" }
-    }
-
-    val knownActions = remember(entries) {
-        entries.map { it.action }.toSet().sorted()
-    }
-
-    val filtered = remember(entries, actorNames, actionFilter, actorSearch) {
-        entries.filter { entry ->
-            val matchesAction = actionFilter == null || entry.action == actionFilter
-            val name = entry.actorUserId?.let { actorNames[it] }.orEmpty()
-            val matchesActor = actorSearch.isBlank() ||
-                name.contains(actorSearch, ignoreCase = true)
-            matchesAction && matchesActor
-        }
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val filtered = state.filtered
 
     Column(
         modifier = Modifier
@@ -93,14 +114,14 @@ fun AuditLogScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionFilterMenu(
-                current = actionFilter,
-                options = listOf<String?>(null) + knownActions,
-                onSelect = { actionFilter = it },
+                current = state.actionFilter,
+                options = listOf<String?>(null) + state.knownActions,
+                onSelect = viewModel::setActionFilter,
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
-                value = actorSearch,
-                onValueChange = { actorSearch = it },
+                value = state.actorSearch,
+                onValueChange = viewModel::setActorSearch,
                 label = { Text("Search user") },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
@@ -109,7 +130,11 @@ fun AuditLogScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (filtered.isEmpty()) {
+        if (state.loading) {
+            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (filtered.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(32.dp),
                 contentAlignment = Alignment.Center
@@ -121,7 +146,7 @@ fun AuditLogScreen(
                 items(filtered, key = { it.id }) { entry ->
                     AuditRow(
                         entry = entry,
-                        actorName = entry.actorUserId?.let { actorNames[it] } ?: "Removed account"
+                        actorName = state.nameOf(entry)
                     )
                 }
             }

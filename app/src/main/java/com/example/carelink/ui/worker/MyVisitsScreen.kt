@@ -1,46 +1,36 @@
 package com.example.carelink.ui.worker
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.carelink.data.CareLinkData
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.ui.common.ListViewModel
+import com.example.carelink.ui.common.RefreshOnResume
+import com.example.carelink.ui.common.RefreshableList
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
-import com.example.carelink.data.remote.CareLinkRepository
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+
+/** The signed-in worker's open visits, HIGH priority first, then earliest deadline. */
+class MyVisitsViewModel(data: CareLinkData) : ListViewModel<WelfareRequest>(data::findMyVisits)
 
 @Composable
 fun MyVisitsScreen(
-    repository: CareLinkRepository,
+    viewModel: MyVisitsViewModel,
     onOpenVisit: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
-    var visits by remember { mutableStateOf<List<WelfareRequest>>(emptyList()) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(refreshTick) {
-        visits = repository.findMyVisits()
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    RefreshOnResume { viewModel.refresh() }
 
     Column(
         modifier = Modifier
@@ -56,41 +46,16 @@ fun MyVisitsScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        OutlinedButton(
-            onClick = { refreshTick++ },
-            modifier = Modifier.fillMaxWidth()
+        RefreshableList(
+            loading = state.loading,
+            refreshing = state.refreshing,
+            isEmpty = state.items.isEmpty(),
+            onRefresh = { viewModel.refresh(pulled = true) },
+            emptyTitle = "No visits assigned",
+            emptyMessage = "Pull down to check for new visits"
         ) {
-            Text("Refresh")
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (visits.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "No visits assigned",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Pull down or tap Refresh to check for new visits",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(visits, key = { it.id }) { req ->
-                    RequestRow(
-                        request = req,
-                        onClick = { onOpenVisit(req.id) }
-                    )
-                }
+            items(state.items, key = { it.id }) { req ->
+                RequestRow(request = req, onClick = { onOpenVisit(req.id) })
             }
         }
     }

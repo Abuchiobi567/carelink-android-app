@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -21,40 +20,37 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.WelfareRequest
-import com.example.carelink.ui.components.RequestRow
-import com.example.carelink.ui.components.RoleTopBar
 import com.example.carelink.domain.Actor
 import com.example.carelink.domain.RequestWorkflow
 import com.example.carelink.domain.WorkflowAction
 import com.example.carelink.domain.snapshot
+import com.example.carelink.ui.common.RefreshOnResume
+import com.example.carelink.ui.common.RefreshableList
+import com.example.carelink.ui.components.RadioOption
+import com.example.carelink.ui.components.RequestRow
+import com.example.carelink.ui.components.RoleTopBar
 import com.example.carelink.ui.components.WorkerDropdown
-import com.example.carelink.util.MILLIS_PER_DAY
-import com.example.carelink.data.remote.CareLinkRepository
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 @Composable
 fun CoordinatorInboxScreen(
-    repository: CareLinkRepository,
+    viewModel: CoordinatorInboxViewModel,
     actor: Actor,
     onAssignSingle: (Long) -> Unit,
     onOpenDetail: (Long) -> Unit,
@@ -62,20 +58,11 @@ fun CoordinatorInboxScreen(
     onOpenAuditLog: () -> Unit,
     onLogout: () -> Unit
 ) {
-    var requests by remember { mutableStateOf<List<WelfareRequest>>(emptyList()) }
-    var statusFilter by remember { mutableStateOf<String?>(null) }
-    var priorityFilter by remember { mutableStateOf<String?>(null) }
-    var groupByTag by remember { mutableStateOf(false) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-
-    // bulk-assign state
-    var selectMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
-    var showBulkPanel by remember { mutableStateOf(false) }
-
-    LaunchedEffect(refreshTick, statusFilter, priorityFilter) {
-        requests = repository.findInbox(statusFilter, priorityFilter)
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    RefreshOnResume { viewModel.refresh() }
+    val requests = state.requests
+    val selectMode = state.selectMode
+    val selectedIds = state.selectedIds
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -97,24 +84,23 @@ fun CoordinatorInboxScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val statusLabel = statusFilter
+                val statusLabel = state.statusFilter
                 FilterMenu(
                     label = "Status",
                     current = if (statusLabel == null) "All" else RequestStatus.displayName(statusLabel),
                     options = listOf<String?>(null) + RequestStatus.TIMELINE_ORDER + listOf(RequestStatus.ESCALATED, RequestStatus.CLOSED),
                     renderOption = { value -> if (value == null) "All" else RequestStatus.displayName(value) },
-                    onSelect = { statusFilter = it },
+                    onSelect = viewModel::setStatusFilter,
                     modifier = Modifier.weight(1f)
                 )
                 FilterMenu(
                     label = "Priority",
-                    current = priorityFilter ?: "All",
+                    current = state.priorityFilter ?: "All",
                     options = listOf<String?>(null) + Priority.ALL,
                     renderOption = { it ?: "All" },
-                    onSelect = { priorityFilter = it },
+                    onSelect = viewModel::setPriorityFilter,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedButton(onClick = { refreshTick++ }) { Text("Refresh") }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -124,8 +110,8 @@ fun CoordinatorInboxScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Checkbox(
-                    checked = groupByTag,
-                    onCheckedChange = { groupByTag = it }
+                    checked = state.groupByTag,
+                    onCheckedChange = viewModel::setGroupByTag
                 )
                 Text(text = "Group by tag")
 
@@ -137,63 +123,56 @@ fun CoordinatorInboxScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    TextButton(onClick = {
-                        selectMode = false
-                        selectedIds = emptySet()
-                    }) { Text("Cancel") }
+                    TextButton(onClick = viewModel::cancelSelecting) { Text("Cancel") }
                 } else {
-                    TextButton(onClick = { selectMode = true }) { Text("Select multiple") }
+                    TextButton(onClick = viewModel::startSelecting) { Text("Select multiple") }
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            if (requests.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = "No requests match the current filters")
-                }
-            } else {
-                val grouped = if (groupByTag) groupRequestsByTag(requests) else null
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (grouped != null) {
-                        grouped.forEach { (tag, group) ->
-                            item(key = "header-$tag") {
-                                Text(
-                                    text = if (tag.isBlank()) "Ungrouped" else tag,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 8.dp)
-                                )
-                            }
-                            items(group, key = { "row-${it.id}" }) { req ->
-                                InboxRow(
-                                    req = req,
-                                    selectMode = selectMode,
-                                    selected = selectedIds.contains(req.id),
-                                    canSelect = selectMode && RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN),
-                                    onToggleSelect = { selectedIds = toggle(selectedIds, req.id) },
-                                    onOpen = { openRequest(req, actor, onAssignSingle, onOpenDetail) }
-                                )
-                            }
+            RefreshableList(
+                loading = state.loading,
+                refreshing = state.refreshing,
+                isEmpty = requests.isEmpty(),
+                onRefresh = { viewModel.refresh(pulled = true) },
+                emptyTitle = "No requests",
+                emptyMessage = "Nothing matches the current filters",
+                modifier = Modifier.weight(1f)
+            ) {
+                val grouped = if (state.groupByTag) groupRequestsByTag(requests) else null
+                if (grouped != null) {
+                    grouped.forEach { (tag, group) ->
+                        item(key = "header-$tag") {
+                            Text(
+                                text = if (tag.isBlank()) "Ungrouped" else tag,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
                         }
-                    } else {
-                        items(requests, key = { it.id }) { req ->
+                        items(group, key = { "row-${it.id}" }) { req ->
                             InboxRow(
                                 req = req,
                                 selectMode = selectMode,
                                 selected = selectedIds.contains(req.id),
                                 canSelect = selectMode && RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN),
-                                onToggleSelect = { selectedIds = toggle(selectedIds, req.id) },
+                                onToggleSelect = { viewModel.toggleSelected(req.id) },
                                 onOpen = { openRequest(req, actor, onAssignSingle, onOpenDetail) }
                             )
                         }
+                    }
+                } else {
+                    items(requests, key = { it.id }) { req ->
+                        InboxRow(
+                            req = req,
+                            selectMode = selectMode,
+                            selected = selectedIds.contains(req.id),
+                            canSelect = selectMode && RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN),
+                            onToggleSelect = { viewModel.toggleSelected(req.id) },
+                            onOpen = { openRequest(req, actor, onAssignSingle, onOpenDetail) }
+                        )
                     }
                 }
             }
@@ -201,7 +180,7 @@ fun CoordinatorInboxScreen(
             if (selectMode && selectedIds.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
-                    onClick = { showBulkPanel = true },
+                    onClick = viewModel::openBulkAssign,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Bulk assign (${selectedIds.size})")
@@ -209,17 +188,15 @@ fun CoordinatorInboxScreen(
             }
         }
 
-        if (showBulkPanel) {
+        state.bulk?.let { form ->
             BulkAssignPanel(
-                selectedRequestIds = selectedIds.toList(),
-                repository = repository,
-                onDismiss = { showBulkPanel = false },
-                onAssigned = {
-                    showBulkPanel = false
-                    selectMode = false
-                    selectedIds = emptySet()
-                    refreshTick++
-                }
+                selectedCount = selectedIds.size,
+                form = form,
+                onWorker = viewModel::setBulkWorker,
+                onPriority = viewModel::setBulkPriority,
+                onDeadlineDays = viewModel::setBulkDeadlineDays,
+                onAssign = viewModel::assignSelected,
+                onDismiss = viewModel::closeBulkAssign
             )
         }
     }
@@ -237,10 +214,6 @@ private fun openRequest(
         it == WorkflowAction.ASSIGN || it == WorkflowAction.REASSIGN || it == WorkflowAction.CLOSE
     }
     if (actionable) onAssignSingle(req.id) else onOpenDetail(req.id)
-}
-
-private fun toggle(selected: Set<Long>, id: Long): Set<Long> {
-    return if (selected.contains(id)) selected - id else selected + id
 }
 
 // groups by group_tag - empty-tag requests fall under "Ungrouped" at the end
@@ -322,23 +295,15 @@ private fun FilterMenu(
 // inline panel for assigning many requests at once (the chosen extra feature)
 @Composable
 private fun BulkAssignPanel(
-    selectedRequestIds: List<Long>,
-    repository: CareLinkRepository,
-    onDismiss: () -> Unit,
-    onAssigned: () -> Unit
+    selectedCount: Int,
+    form: BulkAssignForm,
+    onWorker: (User) -> Unit,
+    onPriority: (String) -> Unit,
+    onDeadlineDays: (Int) -> Unit,
+    onAssign: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    var workers by remember { mutableStateOf<List<User>>(emptyList()) }
-    var selectedWorker by remember { mutableStateOf<User?>(null) }
-    var priority by remember { mutableStateOf(Priority.MEDIUM) }
-    var deadlineDays by remember { mutableIntStateOf(3) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var assigning by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        workers = repository.findWorkers()
-    }
-
+    val assigning = form.assigning
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -361,7 +326,7 @@ private fun BulkAssignPanel(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "${selectedRequestIds.size} requests will be assigned with the same priority, deadline and worker",
+                    text = "$selectedCount requests will be assigned with the same priority, deadline and worker",
                     style = MaterialTheme.typography.bodyMedium
                 )
 
@@ -370,16 +335,11 @@ private fun BulkAssignPanel(
                 Text("Priority", fontWeight = FontWeight.SemiBold)
                 Row {
                     Priority.ALL.forEach { option ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            RadioButton(
-                                selected = priority == option,
-                                onClick = { priority = option }
-                            )
-                            Text(option.lowercase().replaceFirstChar { it.uppercase() })
-                        }
+                        RadioOption(
+                            label = option.lowercase().replaceFirstChar { it.uppercase() },
+                            selected = form.priority == option,
+                            onSelect = { onPriority(option) }
+                        )
                     }
                 }
 
@@ -388,16 +348,11 @@ private fun BulkAssignPanel(
                 Text("Deadline", fontWeight = FontWeight.SemiBold)
                 Column {
                     listOf(1, 3, 7, 14).forEach { days ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 1.dp)
-                        ) {
-                            RadioButton(
-                                selected = deadlineDays == days,
-                                onClick = { deadlineDays = days }
-                            )
-                            Text(text = "$days ${if (days == 1) "day" else "days"} from now")
-                        }
+                        RadioOption(
+                            label = "$days ${if (days == 1) "day" else "days"} from now",
+                            selected = form.deadlineDays == days,
+                            onSelect = { onDeadlineDays(days) }
+                        )
                     }
                 }
 
@@ -406,15 +361,15 @@ private fun BulkAssignPanel(
                 Text("Support Worker", fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(4.dp))
                 WorkerDropdown(
-                    workers = workers,
-                    selected = selectedWorker,
-                    onSelected = { selectedWorker = it }
+                    workers = form.workers,
+                    selected = form.worker,
+                    onSelected = onWorker
                 )
 
-                if (errorMessage != null) {
+                if (form.error != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = errorMessage ?: "",
+                        text = form.error,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -433,40 +388,7 @@ private fun BulkAssignPanel(
                         Text("Cancel")
                     }
                     Button(
-                        onClick = {
-                            errorMessage = null
-                            if (selectedWorker == null) {
-                                errorMessage = "Please choose a Support Worker"
-                                return@Button
-                            }
-                            assigning = true
-                            val workerSnapshot = selectedWorker!!
-                            scope.launch {
-                                val now = System.currentTimeMillis()
-                                val deadlineMillis = now + deadlineDays.toLong() * MILLIS_PER_DAY
-                                // each assignment is its own server transaction; the
-                                // server re-checks every request's status
-                                var successCount = 0
-                                for (id in selectedRequestIds) {
-                                    val req = repository.findById(id) ?: continue
-                                    val ok = repository.assign(
-                                        requestId = id,
-                                        currentStatus = req.status,
-                                        workerId = workerSnapshot.id,
-                                        priority = priority,
-                                        deadlineMillis = deadlineMillis,
-                                        internalNotes = req.internalNotes
-                                    )
-                                    if (ok) successCount++
-                                }
-                                assigning = false
-                                if (successCount == 0) {
-                                    errorMessage = "No requests could be assigned"
-                                } else {
-                                    onAssigned()
-                                }
-                            }
-                        },
+                        onClick = onAssign,
                         modifier = Modifier.weight(1f),
                         enabled = !assigning
                     ) {

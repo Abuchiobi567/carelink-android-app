@@ -17,46 +17,90 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.example.carelink.data.CareLinkData
+import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.WelfareRequest
-import com.example.carelink.ui.components.DeadlineChip
-import com.example.carelink.util.DateTimeFormat
-import com.example.carelink.data.remote.CareLinkRepository
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.example.carelink.domain.Actor
 import com.example.carelink.domain.RequestWorkflow
 import com.example.carelink.domain.WorkflowAction
-import com.example.carelink.data.models.RequestStatus
+import com.example.carelink.ui.components.DeadlineChip
+import com.example.carelink.util.DateTimeFormat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class CompleteVisitState(
+    val request: WelfareRequest? = null,
+    val loaded: Boolean = false,
+    val canComplete: Boolean = false,
+    val notes: String = "",
+    /** 0 = the optional visit timer wasn't started. */
+    val startedAtMillis: Long = 0L,
+    val busy: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+/** The worker's visit form; notes and the timer survive rotation (G8). */
+class CompleteVisitViewModel(
+    private val data: CareLinkData,
+    private val requestId: Long,
+    private val actor: Actor,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(CompleteVisitState())
+    val state: StateFlow<CompleteVisitState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val req = data.findById(requestId)
+            _state.update {
+                it.copy(
+                    request = req,
+                    loaded = true,
+                    canComplete = req != null && RequestWorkflow.can(actor, req, WorkflowAction.COMPLETE_VISIT),
+                )
+            }
+        }
+    }
+
+    fun setNotes(v: String) = _state.update { it.copy(notes = v, errorMessage = null) }
+    fun startTimer() = _state.update { it.copy(startedAtMillis = now()) }
+    fun resetTimer() = _state.update { it.copy(startedAtMillis = 0L) }
+
+    fun complete(onCompleted: () -> Unit) {
+        val s = _state.value
+        if (s.busy || !s.canComplete) return
+        if (s.notes.isBlank()) return _state.update { it.copy(errorMessage = "Please add outcome notes first") }
+        _state.update { it.copy(busy = true, errorMessage = null) }
+        viewModelScope.launch {
+            // one server call saves the visit and the new status together
+            val ok = data.completeVisit(requestId, s.notes, s.startedAtMillis.takeIf { it > 0L })
+            _state.update {
+                it.copy(busy = false, errorMessage = if (ok) null else "This visit can no longer be marked completed")
+            }
+            if (ok) onCompleted()
+        }
+    }
+}
 
 @Composable
 fun CompleteVisitScreen(
-    requestId: Long,
-    repository: CareLinkRepository,
-    actor: Actor,
+    viewModel: CompleteVisitViewModel,
     onCompleted: () -> Unit,
     onBack: () -> Unit
 ) {
-    var request by remember { mutableStateOf<WelfareRequest?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-    var notes by rememberSaveable { mutableStateOf("") }
-    var startedAtMillis by rememberSaveable { mutableLongStateOf(0L) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(requestId) {
-        request = repository.findById(requestId)
-        loaded = true
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -75,10 +119,10 @@ fun CompleteVisitScreen(
             color = MaterialTheme.colorScheme.primary
         )
 
-        val req = request
+        val req = state.request
         if (req == null) {
             Spacer(modifier = Modifier.height(16.dp))
-            Text(text = if (loaded) "Visit not found" else "Loading...")
+            Text(text = if (state.loaded) "Visit not found" else "Loading...")
         } else {
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -88,7 +132,7 @@ fun CompleteVisitScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // only the assigned worker, and only while the visit is still open
-        if (!RequestWorkflow.can(actor, req, WorkflowAction.COMPLETE_VISIT)) {
+        if (!state.canComplete) {
             Text(
                 text = if (req.status == RequestStatus.ASSIGNED) "This visit is assigned to another worker."
                 else "This visit is no longer open: it is " + RequestStatus.displayName(req.status).lowercase() + ".",
@@ -97,20 +141,17 @@ fun CompleteVisitScreen(
         } else {
         SectionLabel("Visit timer (optional)")
         TimerSection(
-            startedAtMillis = startedAtMillis,
-            onStart = { startedAtMillis = System.currentTimeMillis() },
-            onClear = { startedAtMillis = 0L }
+            startedAtMillis = state.startedAtMillis,
+            onStart = viewModel::startTimer,
+            onClear = viewModel::resetTimer
         )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         SectionLabel("Outcome notes")
         OutlinedTextField(
-            value = notes,
-            onValueChange = {
-                notes = it
-                errorMessage = null
-            },
+            value = state.notes,
+            onValueChange = viewModel::setNotes,
             label = { Text("What happened during the visit?") },
             minLines = 4,
             modifier = Modifier.fillMaxWidth()
@@ -120,10 +161,10 @@ fun CompleteVisitScreen(
             style = MaterialTheme.typography.labelMedium
         )
 
-        if (errorMessage != null) {
+        state.errorMessage?.let { message ->
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = errorMessage ?: "",
+                text = message,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -133,30 +174,9 @@ fun CompleteVisitScreen(
 
         // mandatory notes gate - the chosen extra feature.
         // disable the button until notes are non-blank.
-        val notesReady = notes.trim().isNotEmpty()
         Button(
-            onClick = {
-                errorMessage = null
-                if (!notesReady) {
-                    errorMessage = "Please add outcome notes first"
-                    return@Button
-                }
-                val capturedStart = startedAtMillis
-                scope.launch {
-                    // one server call saves the visit and the new status together
-                    val ok = repository.completeVisit(
-                        requestId = requestId,
-                        outcomeNotes = notes,
-                        startedAtMillis = capturedStart.takeIf { it > 0L }
-                    )
-                    if (!ok) {
-                        errorMessage = "This visit can no longer be marked completed"
-                        return@launch
-                    }
-                    onCompleted()
-                }
-            },
-            enabled = notesReady,
+            onClick = { viewModel.complete(onCompleted) },
+            enabled = state.notes.isNotBlank() && !state.busy,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Mark Visit Completed")

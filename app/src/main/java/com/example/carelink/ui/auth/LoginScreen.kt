@@ -16,13 +16,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,25 +25,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.carelink.data.SessionManager
-import com.example.carelink.data.auth.AuthRepository
-import com.example.carelink.data.auth.AuthResult
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 @Composable
 fun LoginScreen(
-    authRepository: AuthRepository,
+    viewModel: LoginViewModel,
     sessionManager: SessionManager,
     onLoginSuccess: (role: String) -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
-    // rememberSaveable keeps these across rotation
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var signingIn by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // the ViewModel keeps the form across rotation, without putting the
+    // password into saved state
+    val form by viewModel.form.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -72,11 +61,8 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(32.dp))
 
         OutlinedTextField(
-            value = email,
-            onValueChange = {
-                email = it
-                errorMessage = null
-            },
+            value = form.email,
+            onValueChange = viewModel::setEmail,
             label = { Text("Email") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
@@ -89,11 +75,8 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         OutlinedTextField(
-            value = password,
-            onValueChange = {
-                password = it
-                errorMessage = null
-            },
+            value = form.password,
+            onValueChange = viewModel::setPassword,
             label = { Text("Password") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
@@ -101,10 +84,10 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (errorMessage != null) {
+        form.errorMessage?.let { errorMessage ->
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = errorMessage ?: "",
+                text = errorMessage,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -114,29 +97,15 @@ fun LoginScreen(
 
         Button(
             onClick = {
-                if (email.isBlank() || password.isBlank()) {
-                    errorMessage = "Please enter your email and password"
-                    return@Button
-                }
-                if (signingIn) return@Button
-                signingIn = true
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { authRepository.signIn(email, password) }
-                    signingIn = false
-                    when (result) {
-                        is AuthResult.Failure -> errorMessage = result.message
-                        is AuthResult.Success -> {
-                            val user = result.user
-                            sessionManager.saveSession(user.id, user.role)
-                            onLoginSuccess(user.role)
-                        }
-                    }
+                viewModel.signIn { user ->
+                    sessionManager.saveSession(user.id, user.role)
+                    onLoginSuccess(user.role)
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !signingIn
+            enabled = !form.busy
         ) {
-            Text(if (signingIn) "Signing in..." else "Sign in")
+            Text(if (form.busy) "Signing in..." else "Sign in")
         }
 
         Spacer(modifier = Modifier.height(8.dp))
