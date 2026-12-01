@@ -78,14 +78,14 @@ flowchart LR
 
 - **The server is the source of truth.** Every status change goes through one Postgres function, `transition_request()`. It checks the caller's role and ownership, then writes the new status, any visit or review row and the audit entry in a single transaction. The app's `RequestWorkflow.kt` mirrors the same rules, so it only offers buttons that will work.
 - **Each role sees only what it may.** Row-level security filters every query. Residents never receive staff notes, which live in a separate `request_internal` table, and they see the outcome only as the message CareLink writes for them.
-- **An audit trail that can't be rewritten.** The `audit_log` is append-only: triggers reject updates, deletes and truncates, even from the table owner. Draft edits are audited too.
+- **An append-only audit trail.** App users can't write to `audit_log` at all: rows are added only by the server's own functions. Triggers reject every update, delete and truncate, including ones run as the table owner. Draft edits are audited too. Someone with database admin rights could still disable the triggers, so in a real deployment that access would be kept to a few people and monitored.
 - **A timeline without leaking names.** `request_activity()` gives the resident their request's history with "You" or a role ("A care coordinator"). Staff get names and details. The raw audit log stays staff-only.
 - **Hardened on the phone.**
   - The Supabase session is stored AES-GCM encrypted with a Keystore key.
   - Android backups and device transfer are off.
   - Passwords live only in memory.
   - If your role changes on the server or your account is removed, you're signed out the next time you open the app.
-- **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and every ViewModel is unit-tested against an in-memory fake.
+- **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and the ViewModels with real logic (new request, assign, bulk assign, complete visit, safeguarding review, registration checks) are unit-tested against an in-memory fake.
 
 ## Tech stack
 
