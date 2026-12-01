@@ -52,13 +52,13 @@ fun suggestedWorker(loads: List<WorkerLoad>): WorkerLoad? =
     loads.minWithOrNull(compareBy<WorkerLoad>({ it.openVisits }, { it.overdue }, { it.highPriority }, { it.name }))
 
 /** Totals for the summary card. */
-data class TeamTotals(val open: Int, val overdue: Int, val awaitingReview: Int, val doneThisMonth: Int)
+data class TeamTotals(val open: Int, val overdue: Int, val awaitingReview: Int, val doneLast30Days: Int)
 
 fun teamTotals(loads: List<WorkerLoad>) = TeamTotals(
     open = loads.sumOf { it.openVisits },
     overdue = loads.sumOf { it.overdue },
     awaitingReview = loads.sumOf { it.awaitingReview },
-    doneThisMonth = loads.sumOf { it.completedLast30Days },
+    doneLast30Days = loads.sumOf { it.completedLast30Days },
 )
 
 @Composable
@@ -105,7 +105,7 @@ private fun TeamSummary(totals: TeamTotals, workers: Int) {
             Row {
                 TotalNumber("${totals.overdue}", "Overdue", ink.content, Modifier.weight(1f))
                 TotalNumber("${totals.awaitingReview}", "Awaiting review", ink.content, Modifier.weight(1f))
-                TotalNumber("${totals.doneThisMonth}", "Done this month", ink.content, Modifier.weight(1f))
+                TotalNumber("${totals.doneLast30Days}", "Done, last 30 days", ink.content, Modifier.weight(1f))
             }
         }
     }
@@ -153,7 +153,7 @@ private fun WorkerCard(load: WorkerLoad, maxOpen: Int, suggested: Boolean) {
             if (load.overdue > 0) Pill("${load.overdue} overdue", colors.danger)
             if (load.highPriority > 0) Pill("${load.highPriority} high priority", colors.highPriority)
             if (load.awaitingReview > 0) Pill("${load.awaitingReview} awaiting review", colors.warning)
-            Pill("${load.completedLast30Days} done this month", colors.neutral)
+            Pill("${load.completedLast30Days} done in 30 days", colors.neutral)
         }
     }
 }

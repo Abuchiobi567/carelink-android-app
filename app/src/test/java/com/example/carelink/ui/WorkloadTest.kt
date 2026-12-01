@@ -38,7 +38,7 @@ class WorkloadTest {
         val totals = teamTotals(listOf(load("a", "Ana", 2, overdue = 1, done = 4), load("b", "Ben", 1, done = 2)))
         assertEquals(3, totals.open)
         assertEquals(1, totals.overdue)
-        assertEquals(6, totals.doneThisMonth)
+        assertEquals(6, totals.doneLast30Days)
     }
 
     @Test
