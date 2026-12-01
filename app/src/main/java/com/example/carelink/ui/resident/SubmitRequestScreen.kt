@@ -160,7 +160,7 @@ fun SubmitRequestScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             TextButton(onClick = { viewModel.delete(onDeleted) }, enabled = !form.busy) {
-                Text("Delete draft", color = MaterialTheme.colorScheme.error)
+                Text(if (form.isNew) "Discard" else "Delete draft", color = MaterialTheme.colorScheme.error)
             }
         }
 

@@ -29,7 +29,12 @@ class FakeCareLinkData : CareLinkData {
     override suspend fun findMyVisits() = requests.values.toList()
     override suspend fun findReviewQueue() = requests.values.toList()
 
-    override suspend fun createDraft(): Long? = if (succeed) nextDraftId.also { calls += "createDraft" } else null
+    override suspend fun createDraft(
+        title: String, description: String, category: String, address: String, notes: String,
+    ): Long? {
+        calls += "createDraft $title"
+        return if (succeed) nextDraftId else null
+    }
     override suspend fun updateDraft(
         requestId: Long, title: String, description: String, category: String, address: String, notes: String,
     ): Boolean = record("updateDraft $requestId $title")

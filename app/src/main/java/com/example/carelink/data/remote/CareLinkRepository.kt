@@ -62,7 +62,14 @@ private data class GroupTagRow(
 )
 
 @Serializable
-private data class NewDraftRow(@SerialName("resident_id") val residentId: String)
+private data class NewDraftRow(
+    @SerialName("resident_id") val residentId: String,
+    val title: String,
+    val description: String,
+    val category: String,
+    val address: String,
+    val notes: String,
+)
 
 @Serializable
 private data class IdRow(val id: Long)
@@ -233,9 +240,13 @@ class CareLinkRepository(private val client: SupabaseClient) : CareLinkData {
 
     // ------------------------------------------------------------- drafts
 
-    /** New empty draft for the signed-in resident; null on failure. */
-    override suspend fun createDraft(): Long? = guard(null) {
-        requests.insert(NewDraftRow(me())) { select() }.decodeSingle<IdRow>().id
+    /** New draft for the signed-in resident, made on its first save; null on failure. */
+    override suspend fun createDraft(
+        title: String, description: String, category: String, address: String, notes: String,
+    ): Long? = guard(null) {
+        requests.insert(
+            NewDraftRow(me(), title.trim(), description.trim(), category, address.trim(), notes.trim())
+        ) { select() }.decodeSingle<IdRow>().id
     }
 
     override suspend fun updateDraft(

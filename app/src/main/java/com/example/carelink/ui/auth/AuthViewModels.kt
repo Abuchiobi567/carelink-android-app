@@ -90,7 +90,10 @@ class RegisterViewModel(private val auth: AuthRepository) : ViewModel() {
             f.name.isBlank() || f.email.isBlank() || f.password.isBlank() || f.confirmPassword.isBlank() ->
                 "Please fill in all fields"
             !f.email.contains("@") || !f.email.contains(".") -> "Please enter a valid email"
-            f.password.length < 6 -> "Password must be at least 6 characters"
+            // same rule as the server (supabase/config.jsonc, G10), so it fails fast here
+            f.password.length < 8 -> "Password must be at least 8 characters"
+            f.password.none { it.isLetter() } || f.password.none { it.isDigit() } ->
+                "Password must include letters and numbers"
             f.password != f.confirmPassword -> "Passwords do not match"
             else -> null
         }

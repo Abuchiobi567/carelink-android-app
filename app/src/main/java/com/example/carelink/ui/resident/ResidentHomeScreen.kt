@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import com.example.carelink.data.CareLinkData
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.WelfareRequest
@@ -23,40 +22,21 @@ import com.example.carelink.ui.common.RefreshOnResume
 import com.example.carelink.ui.common.RefreshableList
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /** The signed-in resident's requests, drafts included. */
-class ResidentHomeViewModel(private val data: CareLinkData) :
-    ListViewModel<WelfareRequest>(data::findMine) {
-
-    private val _creating = MutableStateFlow(false)
-    /** A new draft is being created; the button is disabled meanwhile. */
-    val creating: StateFlow<Boolean> = _creating.asStateFlow()
-
-    fun newRequest(onCreated: (Long) -> Unit) {
-        if (_creating.value) return
-        _creating.value = true
-        viewModelScope.launch {
-            val id = data.createDraft()
-            _creating.value = false
-            if (id != null) onCreated(id)
-        }
-    }
-}
+class ResidentHomeViewModel(data: CareLinkData) :
+    ListViewModel<WelfareRequest>(data::findMine)
 
 @Composable
 fun ResidentHomeScreen(
     viewModel: ResidentHomeViewModel,
+    onNewRequest: () -> Unit,
     onOpenDraft: (Long) -> Unit,
     onOpenRequestDetail: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val creating by viewModel.creating.collectAsStateWithLifecycle()
     RefreshOnResume { viewModel.refresh() }
 
     Column(
@@ -74,8 +54,7 @@ fun ResidentHomeScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         Button(
-            onClick = { viewModel.newRequest(onOpenDraft) },
-            enabled = !creating,
+            onClick = onNewRequest,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("+ New Request")
