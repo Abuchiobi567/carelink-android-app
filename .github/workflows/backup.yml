@@ -1,0 +1,52 @@
+# Nightly encrypted backup of production, test-restored every time.
+# Supabase's free plan has no backups of its own.
+#
+# Uses its own GitHub environment: "production" waits for a person's approval,
+# which a 3 a.m. job can't have. GitHub pauses schedules after 60 days without
+# activity in a public repository; re-enable it from the Actions tab.
+name: Backup production
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-production
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main' && contains(vars.DEPLOY_TO, 'production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production-backup
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.4.0
+
+      - name: Back up and test the restore
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+          PGSSLMODE: require
+        run: |
+          [ -n "$BACKUP_PUBLIC_KEY" ] || { echo "::error::BACKUP_PUBLIC_KEY is not set"; exit 1; }
+          sudo apt-get install -yq age >/dev/null
+          scripts/backup-and-rehearse.sh backup
+
+      - name: Keep the encrypted backup for 30 days
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backup-production-nightly-${{ github.run_number }}
+          path: backup/backup.tar.gz.age   # only ever the encrypted file
+          retention-days: 30
+          if-no-files-found: ignore

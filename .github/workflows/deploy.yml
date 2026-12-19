@@ -1,0 +1,123 @@
+# Puts a branch into its environment:   develop -> staging    main -> production
+#
+# Off until the repository variable DEPLOY_TO names the environment, e.g.
+# "staging" or "staging production". Production also waits for a person to
+# approve it (a rule on the GitHub environment). See docs/environments.md.
+name: Deploy
+
+on:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one deployment per environment at a time, and never stop one half-way
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/build.yml
+
+  deploy:
+    needs: checks
+    if: >-
+      (github.ref == 'refs/heads/develop' && contains(vars.DEPLOY_TO, 'staging')) ||
+      (github.ref == 'refs/heads/main' && contains(vars.DEPLOY_TO, 'production'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+    permissions:
+      contents: write   # to publish the release
+    env:
+      TARGET: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+      VERSION: 1.0.${{ github.run_number }}
+      PROJECT_REF: ${{ vars.PROJECT_REF }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      PGSSLMODE: require   # never talk to a hosted database unencrypted
+    steps:
+      # Actions in this job can see secrets, so each is pinned to an exact commit.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Check every setting belongs to the same project
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: scripts/check-target.sh
+
+      # --- build first: if this fails, nothing has been changed yet ---
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+
+      - name: Build the signed app
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: carelink
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: |
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+          trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+          ./gradlew --no-configuration-cache "assemble${TARGET^}Release" \
+            "-P$TARGET.supabase.url=$SUPABASE_URL" \
+            "-P$TARGET.supabase.publishableKey=$SUPABASE_PUBLISHABLE_KEY" \
+            "-Pcarelink.versionCode=$GITHUB_RUN_NUMBER" \
+            "-Pcarelink.versionName=$VERSION"
+          apk="app/build/outputs/apk/$TARGET/release/app-$TARGET-release.apk"
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify "$apk"
+          mkdir -p dist && cp "$apk" "dist/carelink-$TARGET-$VERSION.apk"
+
+      # --- database: back up, rehearse on a copy, then the real thing ---
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.4.0
+
+      - name: Back up and rehearse the migrations on a copy
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+        run: |
+          [ -n "$BACKUP_PUBLIC_KEY" ] || { echo "::error::BACKUP_PUBLIC_KEY is not set"; exit 1; }
+          sudo apt-get install -yq age >/dev/null
+          scripts/backup-and-rehearse.sh backup
+
+      - name: Keep the encrypted backup
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backup-${{ env.TARGET }}-before-${{ env.VERSION }}
+          path: backup/backup.tar.gz.age   # only ever the encrypted file
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - name: Migrate the database
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: supabase db push --remote="$DB_URL" --yes
+
+      - name: Check the deployed API
+        run: scripts/smoke-test.sh
+
+      # --- only now can anyone get the new app ---
+      - name: Keep the app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: carelink-${{ env.TARGET }}-${{ env.VERSION }}
+          path: dist/*.apk
+
+      - name: Publish the release
+        if: env.TARGET == 'production'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "v$VERSION" dist/*.apk --repo "$GITHUB_REPOSITORY"
+          --target "$GITHUB_SHA" --title "CareLink $VERSION" --generate-notes
