@@ -14,42 +14,67 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.example.carelink.data.CareLinkData
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.domain.RequestWorkflow
+import com.example.carelink.ui.common.RefreshOnResume
 import com.example.carelink.ui.components.DeadlineChip
 import com.example.carelink.ui.components.StatusTimeline
 import com.example.carelink.util.DateTimeFormat
-import com.example.carelink.data.remote.CareLinkRepository
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class RequestDetailState(
+    val request: WelfareRequest? = null,
+    val visit: Visit? = null,
+    val review: Review? = null,
+    val loaded: Boolean = false,
+)
+
+/** Read-only detail; refreshed whenever the screen comes back into view. */
+class RequestDetailViewModel(
+    private val data: CareLinkData,
+    private val requestId: Long,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(RequestDetailState())
+    val state: StateFlow<RequestDetailState> = _state.asStateFlow()
+
+    fun refresh() {
+        viewModelScope.launch {
+            val request = data.findById(requestId)
+            // staff only: row-level security returns nothing to residents (G12)
+            val visit = data.latestVisit(requestId)
+            val review = data.reviewsFor(requestId).firstOrNull()
+            _state.value = RequestDetailState(request, visit, review, loaded = true)
+        }
+    }
+}
 
 @Composable
 fun RequestDetailScreen(
-    requestId: Long,
-    repository: CareLinkRepository,
+    viewModel: RequestDetailViewModel,
     onBack: () -> Unit
 ) {
-    var request by remember { mutableStateOf<WelfareRequest?>(null) }
-    var visit by remember { mutableStateOf<Visit?>(null) }
-    var review by remember { mutableStateOf<Review?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(requestId) {
-        request = repository.findById(requestId)
-        // staff only: row-level security returns nothing to residents (G12)
-        visit = repository.latestVisit(requestId)
-        review = repository.reviewsFor(requestId).firstOrNull()
-        loaded = true
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    RefreshOnResume { viewModel.refresh() }
+    val request = state.request
+    val visit = state.visit
+    val review = state.review
+    val loaded = state.loaded
 
     Column(
         modifier = Modifier
@@ -126,7 +151,7 @@ fun RequestDetailScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LabelledValue("Notes", visit?.outcomeNotes?.ifBlank { "—" } ?: "—")
-                        LabelledValue("Completed at", DateTimeFormat.dateTime(visit!!.completedAt))
+                        LabelledValue("Completed at", DateTimeFormat.dateTime(visit.completedAt))
                     }
                 }
             }
@@ -137,11 +162,11 @@ fun RequestDetailScreen(
                 SectionLabel("Safeguarding decision")
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LabelledValue("Decision", RequestStatus.displayName(review!!.decision))
-                        if (review!!.reason.isNotBlank()) {
-                            LabelledValue("Reason", review!!.reason)
+                        LabelledValue("Decision", RequestStatus.displayName(review.decision))
+                        if (review.reason.isNotBlank()) {
+                            LabelledValue("Reason", review.reason)
                         }
-                        LabelledValue("Reviewed at", DateTimeFormat.dateTime(review!!.reviewedAt))
+                        LabelledValue("Reviewed at", DateTimeFormat.dateTime(review.reviewedAt))
                     }
                 }
             }

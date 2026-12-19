@@ -9,9 +9,10 @@ object Routes {
     const val REGISTER = "register"
 
     const val RESIDENT_HOME = "resident_home"
-    // route arg pattern: "submit_request/{requestId}" - the home creates a
-    // draft first and then navigates here with that id
+    // "submit_request/{requestId}"; NEW_DRAFT opens an empty form that is only
+    // created on the server when it is first saved or submitted (G9)
     const val SUBMIT_REQUEST = "submit_request/{requestId}"
+    const val NEW_DRAFT = -1L
     fun submitRequest(requestId: Long) = "submit_request/$requestId"
     const val REQUEST_DETAIL = "request_detail/{requestId}"
     fun requestDetail(requestId: Long) = "request_detail/$requestId"
