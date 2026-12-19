@@ -1,5 +1,8 @@
 package com.example.carelink.ui.resident
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.carelink.ui.components.CareCard
+import com.example.carelink.ui.components.DetailTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,18 +46,14 @@ fun SubmitRequestScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
     ) {
+        DetailTopBar(title = if (form.isNew) "New request" else if (editable) "Draft request" else "Request", onBack = onBack)
         Text(
-            text = if (editable) "New Welfare Request" else "Welfare Request",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = if (editable) "Fill in the details, then save or submit"
-            else "This request has been submitted and can no longer be edited",
-            style = MaterialTheme.typography.bodyMedium
+            text = if (editable) "Tell us who you're worried about and why. Save a draft any time, then submit."
+            else "This request has been submitted and can no longer be edited.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -164,11 +163,6 @@ fun SubmitRequestScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        TextButton(onClick = onBack) {
-            Text("Back")
-        }
 
         if (!form.loaded) {
             Spacer(modifier = Modifier.height(8.dp))

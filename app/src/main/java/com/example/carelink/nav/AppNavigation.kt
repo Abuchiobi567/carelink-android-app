@@ -1,10 +1,15 @@
 package com.example.carelink.nav
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,6 +21,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.carelink.CareLinkApplication
@@ -92,7 +98,26 @@ fun AppNavigation(
         }
     }
 
-    NavHost(navController = navController, startDestination = Routes.STARTUP) {
+    // tab screens show the role's bottom bar; pushed screens (details, forms) don't
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+    val tabs = tabsForRole(app.sessionManager.getUserRole())
+    val showTabs = tabs.any { it.route == currentRoute }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            if (showTabs) RoleBottomBar(tabs, currentRoute) { tab ->
+                navController.navigate(tab.route) {
+                    popUpTo(tabs.first().route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+    ) { padding ->
+    NavHost(navController = navController, startDestination = Routes.STARTUP, modifier = Modifier.padding(padding)) {
 
         // never trust the role cached on the phone: ask the server (or the
         // local user table) who is signed in and what their role is now
@@ -104,7 +129,7 @@ fun AppNavigation(
                     app.sessionManager.clearSession()
                     Routes.LOGIN
                 } else {
-                    app.sessionManager.saveSession(user.id, user.role)
+                    app.sessionManager.saveSession(user)
                     homeRouteForRole(user.role)
                 }
                 navController.navigate(destination) {
@@ -145,8 +170,7 @@ fun AppNavigation(
                 onNewRequest = { navController.navigate(Routes.submitRequest(Routes.NEW_DRAFT)) },
                 onOpenDraft = { id -> navController.navigate(Routes.submitRequest(id)) },
                 onOpenRequestDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onLogout = signOut
+                userName = app.sessionManager.getUserName()
             )
         }
 
@@ -182,9 +206,7 @@ fun AppNavigation(
                 actor = app.sessionManager.currentActor(),
                 onAssignSingle = { id -> navController.navigate(Routes.assignTask(id)) },
                 onOpenDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenAuditLog = { navController.navigate(Routes.AUDIT_LOG) },
-                onLogout = signOut
+                userName = app.sessionManager.getUserName()
             )
         }
 
@@ -206,8 +228,7 @@ fun AppNavigation(
             MyVisitsScreen(
                 viewModel = viewModel { MyVisitsViewModel(app.repository) },
                 onOpenVisit = { id -> navController.navigate(Routes.completeVisit(id)) },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onLogout = signOut
+                userName = app.sessionManager.getUserName()
             )
         }
 
@@ -228,10 +249,7 @@ fun AppNavigation(
         composable(Routes.REVIEW_QUEUE) {
             ReviewQueueScreen(
                 viewModel = viewModel { ReviewQueueViewModel(app.repository) },
-                onOpenReview = { id -> navController.navigate(Routes.reviewDetail(id)) },
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenAuditLog = { navController.navigate(Routes.AUDIT_LOG) },
-                onLogout = signOut
+                onOpenReview = { id -> navController.navigate(Routes.reviewDetail(id)) }
             )
         }
 
@@ -250,19 +268,17 @@ fun AppNavigation(
         }
 
         composable(Routes.AUDIT_LOG) {
-            AuditLogScreen(
-                viewModel = viewModel { AuditLogViewModel(app.repository) },
-                onBack = { navController.popBackStack() }
-            )
+            AuditLogScreen(viewModel = viewModel { AuditLogViewModel(app.repository) })
         }
 
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 sessionManager = app.sessionManager,
                 onThemeChanged = onThemeChanged,
-                onBack = { navController.popBackStack() }
+                onSignOut = signOut
             )
         }
+    }
     }
 }
 

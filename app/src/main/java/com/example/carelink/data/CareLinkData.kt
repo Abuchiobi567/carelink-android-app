@@ -1,5 +1,6 @@
 package com.example.carelink.data
 
+import com.example.carelink.data.models.ActivityEntry
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.User
@@ -49,4 +50,7 @@ interface CareLinkData {
     suspend fun findWorkers(): List<User>
     suspend fun findUsers(ids: Collection<String>): Map<String, User>
     suspend fun auditLog(): List<AuditEntry>
+
+    /** One request's history, oldest first, trimmed to what the caller may see. */
+    suspend fun activityFor(requestId: Long): List<ActivityEntry>
 }

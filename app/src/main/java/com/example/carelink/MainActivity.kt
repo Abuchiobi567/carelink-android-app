@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
             CareLinkTheme(forceDarkMode = useDarkTheme) {
                 // targetSdk 35+ draws edge-to-edge, so keep content clear of the
                 // status bar, navigation bar and keyboard
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                         if (!SupabaseProvider.isConfigured) {
                             SetupRequired()
