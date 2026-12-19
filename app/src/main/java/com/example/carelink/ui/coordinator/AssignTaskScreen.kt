@@ -133,6 +133,7 @@ fun AssignTaskScreen(
             SectionLabel("Assign to Support Worker")
             WorkerDropdown(
                 workers = state.workers,
+                openVisits = state.openVisits,
                 selected = state.worker,
                 onSelected = viewModel::setWorker
             )
