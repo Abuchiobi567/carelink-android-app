@@ -19,31 +19,31 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.SessionManager
-import com.example.carelink.data.UserRepository
-import com.example.carelink.data.models.AuditAction
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
-import com.example.carelink.data.models.Roles
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.WorkerDropdown
 import com.example.carelink.util.DateTimeFormat
 import com.example.carelink.util.MILLIS_PER_DAY
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.example.carelink.domain.Actor
+import com.example.carelink.domain.RequestWorkflow
+import com.example.carelink.domain.WorkflowAction
 
 // quick-pick deadline options - simpler than a date picker and covers the
 // usual response windows for welfare check-ins
@@ -59,10 +59,8 @@ private val deadlineChoices = listOf(
 @Composable
 fun AssignTaskScreen(
     requestId: Long,
-    requestRepository: RequestRepository,
-    userRepository: UserRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
+    actor: Actor,
     onAssigned: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -75,31 +73,23 @@ fun AssignTaskScreen(
     var internalNotes by remember { mutableStateOf("") }
     var groupTag by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var closeReason by rememberSaveable { mutableStateOf("") }
+    var closeSummary by rememberSaveable { mutableStateOf("") }
+    var closeError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestId) {
-        val req = withContext(Dispatchers.IO) { requestRepository.findById(requestId) }
+        val req = repository.findById(requestId)
         request = req
-        workers = withContext(Dispatchers.IO) { userRepository.findByRole(Roles.WORKER) }
+        workers = repository.findWorkers()
         if (req != null) {
             priority = req.priority
             internalNotes = req.internalNotes
             groupTag = req.groupTag
-            if (req.status == RequestStatus.SUBMITTED) {
-                val ok = withContext(Dispatchers.IO) {
-                    requestRepository.markUnderReview(requestId, System.currentTimeMillis())
-                }
-                if (ok) {
-                    withContext(Dispatchers.IO) {
-                        auditRepository.log(
-                            actorUserId = sessionManager.getUserId(),
-                            action = AuditAction.REQUEST_UNDER_REVIEW,
-                            targetRequestId = requestId,
-                            details = "Status: ${RequestStatus.SUBMITTED} -> ${RequestStatus.UNDER_REVIEW}"
-                        )
-                    }
-                    request = withContext(Dispatchers.IO) { requestRepository.findById(requestId) }
+            if (RequestWorkflow.can(actor, req, WorkflowAction.START_REVIEW)) {
+                if (repository.startReview(requestId)) {
+                    request = repository.findById(requestId)
                 }
             }
         }
@@ -118,8 +108,9 @@ fun AssignTaskScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        val isEscalated = req?.status == RequestStatus.ESCALATED
         Text(
-            text = "Assign Welfare Request",
+            text = if (isEscalated) "Escalated Case" else "Assign Welfare Request",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -136,6 +127,19 @@ fun AssignTaskScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // offer only what the workflow allows this coordinator to do now
+        val canAssign = RequestWorkflow.can(actor, req, WorkflowAction.ASSIGN) ||
+            RequestWorkflow.can(actor, req, WorkflowAction.REASSIGN)
+        val canClose = RequestWorkflow.can(actor, req, WorkflowAction.CLOSE)
+        if (!canAssign && !canClose) {
+            Text(
+                text = "Nothing to do here: this request is " +
+                    RequestStatus.displayName(req.status).lowercase() + ".",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
+        if (canAssign) {
         SectionLabel("Priority")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Priority.ALL.forEach { option ->
@@ -225,35 +229,92 @@ fun AssignTaskScreen(
                 scope.launch {
                     val now = System.currentTimeMillis()
                     val deadlineMillis = now + deadlineDays.toLong() * MILLIS_PER_DAY
-                    val ok = withContext(Dispatchers.IO) {
-                        requestRepository.assign(
-                            requestId = requestId,
-                            workerId = workerSnapshot.id,
-                            priority = priority,
-                            deadlineMillis = deadlineMillis,
-                            internalNotes = internalNotes,
-                            now = now
-                        )
-                    }
+                    // ASSIGN for new requests, REASSIGN (re-visit) for escalated ones
+                    val ok = repository.assign(
+                        requestId = requestId,
+                        currentStatus = req.status,
+                        workerId = workerSnapshot.id,
+                        priority = priority,
+                        deadlineMillis = deadlineMillis,
+                        internalNotes = internalNotes
+                    )
                     if (!ok) {
                         errorMessage = "This request can't be assigned (it may already be in progress)"
                         return@launch
                     }
-                    withContext(Dispatchers.IO) {
-                        requestRepository.setGroupTag(requestId, groupTag, now)
-                        auditRepository.log(
-                            actorUserId = sessionManager.getUserId(),
-                            action = AuditAction.REQUEST_ASSIGNED,
-                            targetRequestId = requestId,
-                            details = "Assigned to ${workerSnapshot.name} ($priority)"
-                        )
-                    }
+                    repository.setGroupTag(requestId, groupTag)
                     onAssigned()
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Assign")
+            Text(if (isEscalated) "Assign re-visit" else "Assign")
+        }
+        } // end if (canAssign)
+
+        // an escalated case either goes back for a re-visit (above) or is closed
+        // because another service has taken it on
+        if (canClose) {
+            Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            SectionLabel("Or close this case")
+            Text(
+                text = "Close it when another service (adult social care, police, NHS) " +
+                    "has taken it on and no more CareLink visits are needed.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = closeReason,
+                onValueChange = { closeReason = it; closeError = null },
+                label = { Text("Reason for closing (required)") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = closeSummary,
+                onValueChange = { closeSummary = it },
+                label = { Text("Message for the resident (optional)") },
+                supportingText = { Text("Shown to the resident; staff notes are not") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (closeError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = closeError ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = {
+                    closeError = null
+                    val reason = closeReason.trim()
+                    if (reason.isEmpty()) {
+                        closeError = "Please say why the case is being closed"
+                        return@OutlinedButton
+                    }
+                    scope.launch {
+                        val ok = repository.close(requestId, reason, closeSummary)
+                        if (!ok) {
+                            closeError = "This case can no longer be closed"
+                            return@launch
+                        }
+                        onAssigned()
+                    }
+                },
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Close case")
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))

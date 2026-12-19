@@ -15,24 +15,22 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.RequestRepository
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun ReviewQueueScreen(
-    requestRepository: RequestRepository,
+    repository: CareLinkRepository,
     onOpenReview: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAuditLog: () -> Unit,
@@ -42,7 +40,7 @@ fun ReviewQueueScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshTick) {
-        queue = withContext(Dispatchers.IO) { requestRepository.findReviewQueue() }
+        queue = repository.findReviewQueue()
     }
 
     Column(

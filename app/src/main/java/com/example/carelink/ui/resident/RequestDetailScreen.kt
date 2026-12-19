@@ -15,32 +15,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.ReviewRepository
-import com.example.carelink.data.VisitRepository
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.Visit
 import com.example.carelink.data.models.WelfareRequest
+import com.example.carelink.domain.RequestWorkflow
 import com.example.carelink.ui.components.DeadlineChip
 import com.example.carelink.ui.components.StatusTimeline
 import com.example.carelink.util.DateTimeFormat
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun RequestDetailScreen(
     requestId: Long,
-    requestRepository: RequestRepository,
-    visitRepository: VisitRepository,
-    reviewRepository: ReviewRepository,
+    repository: CareLinkRepository,
     onBack: () -> Unit
 ) {
     var request by remember { mutableStateOf<WelfareRequest?>(null) }
@@ -49,9 +44,10 @@ fun RequestDetailScreen(
     var loaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(requestId) {
-        request = withContext(Dispatchers.IO) { requestRepository.findById(requestId) }
-        visit = withContext(Dispatchers.IO) { visitRepository.findLatestForRequest(requestId) }
-        review = withContext(Dispatchers.IO) { reviewRepository.findAllForRequest(requestId).firstOrNull() }
+        request = repository.findById(requestId)
+        // staff only: row-level security returns nothing to residents (G12)
+        visit = repository.latestVisit(requestId)
+        review = repository.reviewsFor(requestId).firstOrNull()
         loaded = true
     }
 
@@ -88,7 +84,8 @@ fun RequestDetailScreen(
                 }
             }
 
-            if (req.deadlineMillis != null) {
+            // a finished case can't be overdue
+            if (req.deadlineMillis != null && req.status !in RequestWorkflow.TERMINAL) {
                 Spacer(modifier = Modifier.height(12.dp))
                 DeadlineChip(deadlineMillis = req.deadlineMillis)
             }
@@ -109,7 +106,20 @@ fun RequestDetailScreen(
                 }
             }
 
-            // visit outcome appears once a Support Worker has completed the visit
+            // what CareLink tells the resident about the outcome
+            if (req.residentSummary.isNotBlank()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                SectionLabel("Update from CareLink")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = req.residentSummary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+
+            // staff only: visit outcome once a Support Worker has completed the visit
             if (visit != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SectionLabel("Visit outcome")
@@ -121,7 +131,7 @@ fun RequestDetailScreen(
                 }
             }
 
-            // reviewer's decision appears once a Safeguarding Reviewer has decided
+            // staff only: the Safeguarding Reviewer's decision
             if (review != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SectionLabel("Safeguarding decision")

@@ -21,43 +21,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.UserRepository
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.util.DateTimeFormat
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun AuditLogScreen(
-    auditRepository: AuditRepository,
-    userRepository: UserRepository,
+    repository: CareLinkRepository,
     onBack: () -> Unit
 ) {
     var entries by remember { mutableStateOf<List<AuditEntry>>(emptyList()) }
     // simple in-memory cache so we don't hit the users table on every row
-    var actorNames by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+    var actorNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var actionFilter by remember { mutableStateOf<String?>(null) }
     var actorSearch by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        val all = withContext(Dispatchers.IO) { auditRepository.findAll() }
+        val all = repository.auditLog()
         entries = all
-        val ids = all.map { it.actorUserId }.toSet()
-        val users = withContext(Dispatchers.IO) { userRepository.findByIds(ids) }
-        val map = mutableMapOf<Long, String>()
-        for (id in ids) {
-            map[id] = users[id]?.name ?: "User #$id"
-        }
-        actorNames = map
+        val ids = all.mapNotNull { it.actorUserId }.toSet()
+        val users = repository.findUsers(ids)
+        actorNames = ids.associateWith { users[it]?.name ?: "Unknown user" }
     }
 
     val knownActions = remember(entries) {
@@ -67,7 +59,7 @@ fun AuditLogScreen(
     val filtered = remember(entries, actorNames, actionFilter, actorSearch) {
         entries.filter { entry ->
             val matchesAction = actionFilter == null || entry.action == actionFilter
-            val name = actorNames[entry.actorUserId] ?: ""
+            val name = entry.actorUserId?.let { actorNames[it] }.orEmpty()
             val matchesActor = actorSearch.isBlank() ||
                 name.contains(actorSearch, ignoreCase = true)
             matchesAction && matchesActor
@@ -129,7 +121,7 @@ fun AuditLogScreen(
                 items(filtered, key = { it.id }) { entry ->
                     AuditRow(
                         entry = entry,
-                        actorName = actorNames[entry.actorUserId] ?: "User #${entry.actorUserId}"
+                        actorName = entry.actorUserId?.let { actorNames[it] } ?: "Removed account"
                     )
                 }
             }

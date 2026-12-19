@@ -18,35 +18,31 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.SessionManager
-import com.example.carelink.data.VisitRepository
-import com.example.carelink.data.models.AuditAction
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.DeadlineChip
 import com.example.carelink.util.DateTimeFormat
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.example.carelink.domain.Actor
+import com.example.carelink.domain.RequestWorkflow
+import com.example.carelink.domain.WorkflowAction
+import com.example.carelink.data.models.RequestStatus
 
 @Composable
 fun CompleteVisitScreen(
     requestId: Long,
-    requestRepository: RequestRepository,
-    visitRepository: VisitRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
+    actor: Actor,
     onCompleted: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -58,7 +54,7 @@ fun CompleteVisitScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestId) {
-        request = withContext(Dispatchers.IO) { requestRepository.findById(requestId) }
+        request = repository.findById(requestId)
         loaded = true
     }
 
@@ -91,6 +87,14 @@ fun CompleteVisitScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // only the assigned worker, and only while the visit is still open
+        if (!RequestWorkflow.can(actor, req, WorkflowAction.COMPLETE_VISIT)) {
+            Text(
+                text = if (req.status == RequestStatus.ASSIGNED) "This visit is assigned to another worker."
+                else "This visit is no longer open: it is " + RequestStatus.displayName(req.status).lowercase() + ".",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
         SectionLabel("Visit timer (optional)")
         TimerSection(
             startedAtMillis = startedAtMillis,
@@ -139,39 +143,15 @@ fun CompleteVisitScreen(
                 }
                 val capturedStart = startedAtMillis
                 scope.launch {
-                    val now = System.currentTimeMillis()
-                    val workerId = sessionManager.getUserId()
-                    val visitId = withContext(Dispatchers.IO) {
-                        visitRepository.insertVisit(
-                            requestId = requestId,
-                            workerId = workerId,
-                            outcomeNotes = notes,
-                            startedAt = if (capturedStart > 0L) capturedStart else null,
-                            completedAt = now
-                        )
-                    }
-                    if (visitId == -1L) {
-                        errorMessage = "Could not save the visit"
-                        return@launch
-                    }
-                    val statusOk = withContext(Dispatchers.IO) {
-                        requestRepository.markVisitCompleted(requestId, now)
-                    }
-                    if (!statusOk) {
+                    // one server call saves the visit and the new status together
+                    val ok = repository.completeVisit(
+                        requestId = requestId,
+                        outcomeNotes = notes,
+                        startedAtMillis = capturedStart.takeIf { it > 0L }
+                    )
+                    if (!ok) {
                         errorMessage = "This visit can no longer be marked completed"
                         return@launch
-                    }
-                    val durationDetails = if (capturedStart > 0L) {
-                        val minutes = (now - capturedStart) / 60000L
-                        "Visit duration: $minutes ${if (minutes == 1L) "minute" else "minutes"}"
-                    } else ""
-                    withContext(Dispatchers.IO) {
-                        auditRepository.log(
-                            actorUserId = workerId,
-                            action = AuditAction.VISIT_COMPLETED,
-                            targetRequestId = requestId,
-                            details = durationDetails
-                        )
                     }
                     onCompleted()
                 }
@@ -181,6 +161,7 @@ fun CompleteVisitScreen(
         ) {
             Text("Mark Visit Completed")
         }
+        } // end if allowed to complete
 
         Spacer(modifier = Modifier.height(24.dp))
         } // end else (req != null)

@@ -17,44 +17,36 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.carelink.data.AuditRepository
-import com.example.carelink.data.RequestRepository
-import com.example.carelink.data.SessionManager
-import com.example.carelink.data.models.AuditAction
 import com.example.carelink.data.models.RequestStatus
 import com.example.carelink.data.models.WelfareRequest
 import com.example.carelink.ui.components.RequestRow
 import com.example.carelink.ui.components.RoleTopBar
+import com.example.carelink.data.remote.CareLinkRepository
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 @Composable
 fun ResidentHomeScreen(
-    requestRepository: RequestRepository,
-    auditRepository: AuditRepository,
-    sessionManager: SessionManager,
+    repository: CareLinkRepository,
     onOpenDraft: (Long) -> Unit,
     onOpenRequestDetail: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
-    val residentId = sessionManager.getUserId()
     var requests by remember { mutableStateOf<List<WelfareRequest>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(refreshTick) {
-        requests = withContext(Dispatchers.IO) { requestRepository.findByResident(residentId) }
+        requests = repository.findMine()
     }
 
     Column(
@@ -78,22 +70,7 @@ fun ResidentHomeScreen(
             Button(
                 onClick = {
                     scope.launch {
-                        val newId = withContext(Dispatchers.IO) {
-                            requestRepository.insertDraft(
-                                residentId = residentId,
-                                now = System.currentTimeMillis()
-                            )
-                        }
-                        if (newId != -1L) {
-                            withContext(Dispatchers.IO) {
-                                auditRepository.log(
-                                    actorUserId = residentId,
-                                    action = AuditAction.DRAFT_CREATED,
-                                    targetRequestId = newId
-                                )
-                            }
-                            onOpenDraft(newId)
-                        }
+                        repository.createDraft()?.let(onOpenDraft)
                     }
                 },
                 modifier = Modifier.weight(1f)
