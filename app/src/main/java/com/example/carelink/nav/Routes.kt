@@ -9,6 +9,7 @@ object Routes {
     const val REGISTER = "register"
 
     const val RESIDENT_HOME = "resident_home"
+    const val UPDATES = "updates"
     // "submit_request/{requestId}"; NEW_DRAFT opens an empty form that is only
     // created on the server when it is first saved or submitted (G9)
     const val SUBMIT_REQUEST = "submit_request/{requestId}"

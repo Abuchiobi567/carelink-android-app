@@ -2,6 +2,7 @@ package com.example.carelink.data
 
 import com.example.carelink.data.models.ActivityEntry
 import com.example.carelink.data.models.AuditEntry
+import com.example.carelink.data.models.ResidentUpdate
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.User
 import com.example.carelink.data.models.Visit
@@ -54,6 +55,10 @@ interface CareLinkData {
 
     /** One request's history, oldest first, trimmed to what the caller may see. */
     suspend fun activityFor(requestId: Long): List<ActivityEntry>
+
+    /** What staff have done across the signed-in resident's requests, newest first. */
+    suspend fun myUpdates(): List<ResidentUpdate>
+    suspend fun markUpdatesSeen(ids: List<Long>): Boolean
 
     /** Every support worker's load, busiest first (coordinators and reviewers only). */
     suspend fun workload(): List<WorkerLoad>
