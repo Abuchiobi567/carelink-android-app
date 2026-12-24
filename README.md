@@ -182,4 +182,4 @@ scripts/       deployment safety checks: target, migrations, backup, smoke test
 
 © 2026 [Abuchiobi567](https://github.com/Abuchiobi567). All rights reserved.
 
-This is a portfolio project. You're welcome to read the code, but please ask before reusing any of it.
+This is a portfolio project. You're welcome to read the code, but please ask before reusing any of it. Files that carry their own licence, such as the Gradle wrapper (Apache 2.0), stay under that licence.
