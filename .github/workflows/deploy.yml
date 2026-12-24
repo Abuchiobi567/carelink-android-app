@@ -38,7 +38,9 @@ jobs:
       PROJECT_REF: ${{ vars.PROJECT_REF }}
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      PGSSLMODE: require   # never talk to a hosted database unencrypted
+      # Refuse unencrypted database connections. "supabase db dump" ignores this,
+      # so the project must also have "Enforce SSL" on (docs/environments.md step 3).
+      PGSSLMODE: require
     steps:
       # Actions in this job can see secrets, so each is pinned to an exact commit.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

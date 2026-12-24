@@ -51,6 +51,8 @@ At [supabase.com/dashboard](https://supabase.com/dashboard), create `carelink-st
 
 The free plan allows **two active projects across your whole account**; paused ones don't count.
 
+Under **Database → Settings → SSL Configuration**, turn on **Enforce SSL on incoming connections**, so the server refuses unencrypted connections. The backup tool doesn't insist on encryption by itself.
+
 Then set what isn't in the migrations, under **Authentication**:
 
 - Minimum password length **8**, requiring **letters and digits**. The app enforces the same rule.
