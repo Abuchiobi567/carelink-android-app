@@ -18,11 +18,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.carelink.data.CareLinkData
@@ -54,13 +57,19 @@ class UpdatesViewModel(private val data: CareLinkData) : ListViewModel<ResidentU
         list.items.count { it.isNew && it.id !in seen }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    /** The resident is looking at the list: load it, then mark what it shows as seen. */
-    fun open(pulled: Boolean = false) {
-        val load = refresh(pulled)
+    /**
+     * Loads the list, then marks what it shows as seen. This ViewModel outlives
+     * the screen, so [onScreen] is asked once the list has arrived: someone who
+     * left while it was loading hasn't seen anything.
+     */
+    suspend fun open(pulled: Boolean = false, onScreen: () -> Boolean) {
+        refresh(pulled).join()
+        if (!onScreen()) return
+        val shown = state.value.items.filter { it.isNew && it.id !in seen.value }.map { it.id }
+        if (shown.isEmpty()) return
+        // they have been seen now, so save that even if the screen closes
         viewModelScope.launch {
-            load.join()
-            val shown = state.value.items.filter { it.isNew && it.id !in seen.value }.map { it.id }
-            if (shown.isNotEmpty() && data.markUpdatesSeen(shown)) seen.update { it + shown }
+            if (data.markUpdatesSeen(shown)) seen.update { it + shown }
         }
     }
 }
@@ -68,14 +77,20 @@ class UpdatesViewModel(private val data: CareLinkData) : ListViewModel<ResidentU
 @Composable
 fun UpdatesScreen(viewModel: UpdatesViewModel, onOpenRequest: (Long) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    RefreshOnResume { viewModel.open() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val open = { pulled: Boolean ->
+        scope.launch { viewModel.open(pulled) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } }
+        Unit
+    }
+    RefreshOnResume { open(false) }
 
     val (new, earlier) = state.items.partition { it.isNew }
     RefreshableList(
         loading = state.loading,
         refreshing = state.refreshing,
         isEmpty = state.items.isEmpty(),
-        onRefresh = { viewModel.open(pulled = true) },
+        onRefresh = { open(true) },
         emptyTitle = "No updates yet",
         emptyMessage = "When something happens on one of your requests, you'll see it here.",
         emptyIcon = Icons.Outlined.Notifications,
