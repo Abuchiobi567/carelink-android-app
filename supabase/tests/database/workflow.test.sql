@@ -4,7 +4,7 @@
 -- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(47);
+select plan(55);
 
 -- ---------------------------------------------------------------- users
 -- signing up creates a RESIDENT profile; staff roles are then granted by
@@ -199,6 +199,38 @@ select ok(
   'staff see who did each step'
 );
 
+-- --------------------------------------------------------- updates feed
+select is((select count(*)::int from public.my_updates()), 0, 'staff have no updates feed of their own');
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+select is((select count(*)::int from public.my_updates()), 0, 'another resident gets none of these updates');
+select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+select ok(
+  (select count(*) > 2 and bool_and(is_new) from public.my_updates()),
+  'the resident gets every staff step, all new at first'
+);
+select is(
+  (select count(*)::int from public.my_updates()
+    where action = 'SUBMIT' or actor not in ('A care coordinator', 'A support worker', 'A safeguarding reviewer')), 0,
+  'the feed skips the resident''s own steps and names roles, not people'
+);
+select max(id) as newest, count(*) as total from public.my_updates() \gset
+select public.mark_updates_seen(array[:newest]::bigint[]);
+select public.mark_updates_seen(array[:newest]::bigint[]);
+select ok(
+  (select count(*) = :total - 1 and max(id) < :newest from public.my_updates() where is_new),
+  'only what was shown is read: an update with a lower id stays new'
+);
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+select public.mark_updates_seen(array[:newest]::bigint[]);
+reset role;
+select is(
+  (select count(*)::int from public.update_reads where user_id = '22222222-2222-2222-2222-222222222222'), 0,
+  'marking someone else''s update does nothing'
+);
+set local role authenticated;
+select throws_ok('select * from public.update_reads', '42501', null, 'nobody can read what others have seen');
+select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
+
 -- --------------------------------------------------------- worker workload
 select is(
   (select count(*)::int from public.worker_workload()
@@ -249,6 +281,7 @@ select throws_ok(
   '42501', null, 'signed-out callers cannot run the workflow'
 );
 
+select throws_ok('select * from public.my_updates()', '42501', null, 'signed-out callers get no updates');
 reset role;
 
 -- table access is granted on purpose, not inherited from platform defaults

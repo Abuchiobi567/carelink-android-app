@@ -21,6 +21,9 @@ import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +49,11 @@ private val audit = Tab(Routes.AUDIT_LOG, "Audit log", Icons.Outlined.History)
 
 /** The bottom-bar tabs each role sees; the first is their home. */
 fun tabsForRole(role: String): List<Tab> = when (role) {
-    Roles.RESIDENT -> listOf(Tab(Routes.RESIDENT_HOME, "Requests", Icons.AutoMirrored.Outlined.List), account)
+    Roles.RESIDENT -> listOf(
+        Tab(Routes.RESIDENT_HOME, "Requests", Icons.AutoMirrored.Outlined.List),
+        Tab(Routes.UPDATES, "Updates", Icons.Outlined.Notifications),
+        account,
+    )
     Roles.COORDINATOR -> listOf(
         Tab(Routes.COORDINATOR_INBOX, "Inbox", Icons.Outlined.Inbox),
         Tab(Routes.TEAM, "Team", Icons.Outlined.Groups),
@@ -60,10 +67,16 @@ fun tabsForRole(role: String): List<Tab> = when (role) {
 
 /**
  * The floating dark bar at the bottom of each tab screen. The selected tab is
- * a light pill inside it; each tab is a full-height touch target.
+ * a light pill inside it; each tab is a full-height touch target. [badges]
+ * holds a count per route, shown on the tab's icon when above zero.
  */
 @Composable
-fun RoleBottomBar(tabs: List<Tab>, currentRoute: String?, onSelect: (Tab) -> Unit) {
+fun RoleBottomBar(
+    tabs: List<Tab>,
+    currentRoute: String?,
+    badges: Map<String, Int> = emptyMap(),
+    onSelect: (Tab) -> Unit,
+) {
     val ink = CareLinkTheme.colors.ink
     val pill = CareLinkTheme.colors.inkSelected
     // four labels don't fit side by side: then only the selected tab shows its label
@@ -82,6 +95,7 @@ fun RoleBottomBar(tabs: List<Tab>, currentRoute: String?, onSelect: (Tab) -> Uni
         tabs.forEach { tab ->
             val selected = tab.route == currentRoute
             val showLabel = selected || !compact
+            val badge = badges[tab.route] ?: 0
             Row(
                 modifier = Modifier
                     .weight(if (compact && selected) 1.8f else 1f)
@@ -89,14 +103,19 @@ fun RoleBottomBar(tabs: List<Tab>, currentRoute: String?, onSelect: (Tab) -> Uni
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (selected) pill.container else ink.container)
                     .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
-                    .semantics { contentDescription = tab.label },
+                    .semantics { contentDescription = if (badge > 0) "${tab.label}, $badge new" else tab.label },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val color = if (selected) pill.content else ink.content
-                Icon(tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(if (showLabel) 20.dp else 24.dp))
+                BadgedBox(badge = {
+                    if (badge > 0) Badge { Text(if (badge > 9) "9+" else "$badge", Modifier.clearAndSetSemantics { }) }
+                }) {
+                    Icon(tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(if (showLabel) 20.dp else 24.dp))
+                }
                 if (showLabel) {
-                    Spacer(Modifier.width(6.dp))
+                    // the badge hangs over the icon's corner: keep it off the label
+                    Spacer(Modifier.width(if (badge > 0) 16.dp else 6.dp))
                     Text(
                         tab.label,
                         color = color,

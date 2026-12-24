@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -52,6 +53,8 @@ import com.example.carelink.ui.shared.AuditLogScreen
 import com.example.carelink.ui.shared.AuditLogViewModel
 import com.example.carelink.ui.shared.SettingsScreen
 import com.example.carelink.ui.worker.CompleteVisitScreen
+import com.example.carelink.ui.resident.UpdatesScreen
+import com.example.carelink.ui.resident.UpdatesViewModel
 import com.example.carelink.ui.worker.CompleteVisitViewModel
 import com.example.carelink.ui.worker.MyVisitsScreen
 import com.example.carelink.ui.worker.MyVisitsViewModel
@@ -106,11 +109,22 @@ fun AppNavigation(
     val tabs = tabsForRole(app.sessionManager.getUserRole())
     val showTabs = tabs.any { it.route == currentRoute }
 
+    // shared by the Updates screen and its badge; keyed so the next person to
+    // sign in on this phone never sees the last one's updates
+    val updates = viewModel(key = "updates-${app.sessionManager.getUserId()}") { UpdatesViewModel(app.repository) }
+    val unseenUpdates by updates.unseen.collectAsStateWithLifecycle()
+    val refreshBadge = {
+        // the Updates screen loads its own list
+        if (showTabs && currentRoute != Routes.UPDATES && tabs.any { it.route == Routes.UPDATES }) updates.refresh()
+    }
+    LaunchedEffect(currentRoute) { refreshBadge() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshBadge() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (showTabs) RoleBottomBar(tabs, currentRoute) { tab ->
+            if (showTabs) RoleBottomBar(tabs, currentRoute, badges = mapOf(Routes.UPDATES to unseenUpdates)) { tab ->
                 navController.navigate(tab.route) {
                     popUpTo(tabs.first().route) { saveState = true }
                     launchSingleTop = true
@@ -174,6 +188,10 @@ fun AppNavigation(
                 onOpenRequestDetail = { id -> navController.navigate(Routes.requestDetail(id)) },
                 userName = app.sessionManager.getUserName()
             )
+        }
+
+        composable(Routes.UPDATES) {
+            UpdatesScreen(viewModel = updates, onOpenRequest = { id -> navController.navigate(Routes.requestDetail(id)) })
         }
 
         composable(
