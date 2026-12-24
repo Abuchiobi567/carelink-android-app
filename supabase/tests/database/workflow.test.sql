@@ -4,7 +4,7 @@
 -- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(47);
 
 -- ---------------------------------------------------------------- users
 -- signing up creates a RESIDENT profile; staff roles are then granted by
@@ -250,5 +250,19 @@ select throws_ok(
 );
 
 reset role;
+
+-- table access is granted on purpose, not inherited from platform defaults
+select table_privs_are('public', 'welfare_requests', 'authenticated',
+  array['SELECT', 'INSERT', 'UPDATE', 'DELETE'], 'signed-in users get only what drafts need');
+select table_privs_are('public', 'audit_log', 'authenticated',
+  array['SELECT'], 'the audit log is read-only for signed-in users');
+select table_privs_are('public', 'profiles', 'authenticated',
+  array['SELECT'], 'profiles allow no table-wide update, so roles cannot be changed');
+select is(
+  (select count(*)::int from information_schema.role_table_grants
+    where table_schema = 'public' and grantee = 'anon'), 0,
+  'signed-out users have no access to any table'
+);
+
 select * from finish();
 rollback;

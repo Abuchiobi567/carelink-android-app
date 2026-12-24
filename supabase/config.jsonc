@@ -21,11 +21,9 @@
     // The maximum number of connections in the local PostgREST database pool. Left unset, the default
     // pool size is unchanged.
     // "db_pool": 10,
-    // Controls whether new tables, views, sequences and functions created in the `public` schema by
-    // `postgres` are reachable through the Data API roles (`anon`, `authenticated`, `service_role`)
-    // without explicit GRANTs, matching the cloud default. Set to `false` to require explicit GRANTs
-    // instead. Left unset, a fresh project falls back to `true`.
-    // "auto_expose_new_tables": true,
+    // CareLink: same as a new hosted project. Tables are unreachable until a migration
+    // grants access, so a missing grant fails the database tests, not the deployment.
+    "auto_expose_new_tables": false,
 
     "tls": {
       // Enable HTTPS endpoints locally using a self-signed certificate.

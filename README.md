@@ -1,6 +1,6 @@
 # CareLink
 
-[![Build](https://github.com/Abuchiobi567/carelink-android-app/actions/workflows/build.yml/badge.svg)](https://github.com/Abuchiobi567/carelink-android-app/actions/workflows/build.yml)
+[![Checks on main](https://github.com/Abuchiobi567/carelink-android-app/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/Abuchiobi567/carelink-android-app/actions/workflows/deploy.yml)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3FCF8E?logo=supabase&logoColor=white)
@@ -100,7 +100,7 @@ flowchart LR
 | Architecture | ViewModel + StateFlow, a repository interface (`CareLinkData`) for testing |
 | Backend | Supabase: Postgres, Auth, row-level security, PL/pgSQL functions |
 | Client | supabase-kt 3.9 (Auth, PostgREST) on Ktor + OkHttp |
-| Tests | JUnit + kotlinx-coroutines-test (46 unit tests), pgTAP (43 database tests) |
+| Tests | JUnit + kotlinx-coroutines-test (46 unit tests), pgTAP (47 database tests) |
 | Build and CI | Gradle 9.8 version catalog, AGP 9.5, GitHub Actions (build, lint, unit and database tests) |
 
 ## Run it locally
@@ -123,7 +123,7 @@ You need Android Studio (its bundled JDK is fine), Docker, and the [Supabase CLI
 3. Build and run from Android Studio, or:
 
    ```bash
-   ./gradlew installDebug
+   ./gradlew installLocalDebug
    ```
 
 If Gradle can't find a JDK, use Android Studio's, for example on macOS:
@@ -148,9 +148,13 @@ All use the password `password123`. They're for the local stack only; the seed i
 ### Tests
 
 ```bash
-./gradlew testDebugUnitTest lintDebug   # workflow, ViewModels, presentation
-supabase test db                        # roles, row-level security, audit trail
+./gradlew testLocalDebugUnitTest lintLocalDebug   # workflow, ViewModels, presentation
+supabase test db                                  # roles, row-level security, audit trail
 ```
+
+## Environments and releases
+
+Local, staging and production each have their own database, settings and app. `develop` deploys to staging; `main` deploys to production after a manual approval. Every deployment takes an encrypted backup, proves it restores, and tries the new migrations on that copy before touching the real database. The pipeline is in the repository but not switched on: no hosted environment exists yet. Setup, daily use and recovery are in [docs/environments.md](docs/environments.md).
 
 ## Project layout
 
@@ -165,6 +169,7 @@ supabase/
   migrations/  schema, row-level security, workflow, activity and workload functions
   tests/       pgTAP database tests
   seed.sql     demo users and requests (local only)
+scripts/       deployment safety checks: target, migrations, backup, smoke test
 ```
 
 ## Roadmap

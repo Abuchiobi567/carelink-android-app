@@ -1,13 +1,16 @@
+# The checks. Runs on every pull request, and again before each deployment.
 name: Build
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -24,27 +27,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Build, lint and unit test
-        run: ./gradlew assembleDebug lintDebug testDebugUnitTest --stacktrace
+        run: ./gradlew assembleLocalDebug lintLocalDebug testLocalDebugUnitTest --stacktrace
 
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-localDebug.html
           if-no-files-found: ignore
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: carelink-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/local/debug/app-local-debug.apk
 
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # the migration check compares with the target branch
+
+      - name: Check new migrations are safe to deploy
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: scripts/check-migrations.sh "$BASE"
 
       - uses: supabase/setup-cli@v1
         with:
