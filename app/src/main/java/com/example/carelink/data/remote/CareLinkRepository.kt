@@ -7,6 +7,7 @@ import com.example.carelink.data.models.ActivityEntry
 import com.example.carelink.data.models.AuditEntry
 import com.example.carelink.data.models.Priority
 import com.example.carelink.data.models.RequestStatus
+import com.example.carelink.data.models.ResidentUpdate
 import com.example.carelink.data.models.Review
 import com.example.carelink.data.models.Roles
 import com.example.carelink.data.models.User
@@ -128,6 +129,17 @@ private data class ActivityRow(
     @SerialName("created_at") val createdAt: String,
     val actor: String,
     val details: String,
+)
+
+@Serializable
+private data class UpdateRow(
+    val id: Long,
+    @SerialName("request_id") val requestId: Long,
+    val title: String,
+    val action: String,
+    @SerialName("created_at") val createdAt: String,
+    val actor: String,
+    @SerialName("is_new") val isNew: Boolean,
 )
 
 @Serializable
@@ -414,6 +426,17 @@ class CareLinkRepository(private val client: SupabaseClient) : CareLinkData {
         client.postgrest.rpc("request_activity", buildJsonObject { put("p_request_id", requestId) })
             .decodeList<ActivityRow>()
             .map { ActivityEntry(it.action, millis(it.createdAt), it.actor, it.details) }
+    }
+
+    override suspend fun myUpdates(): List<ResidentUpdate> = guard(emptyList()) {
+        client.postgrest.rpc("my_updates").decodeList<UpdateRow>().map {
+            ResidentUpdate(it.id, it.requestId, it.title, it.action, millis(it.createdAt), it.actor, it.isNew)
+        }
+    }
+
+    override suspend fun markUpdatesSeen(lastId: Long): Boolean = guard(false) {
+        client.postgrest.rpc("mark_updates_seen", buildJsonObject { put("p_last_id", lastId) })
+        true
     }
 
     override suspend fun workload(): List<WorkerLoad> = guard(emptyList()) {

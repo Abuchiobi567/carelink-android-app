@@ -43,9 +43,9 @@ stateDiagram-v2
 |---|---|---|
 | <img src="docs/screenshots/coordinator-inbox.png" width="250" alt="Coordinator inbox with summary card and filters"> | <img src="docs/screenshots/assign.png" width="250" alt="Assign request form"> | <img src="docs/screenshots/audit-log.png" width="250" alt="Audit log"> |
 
-| Team workload | Picking a worker | |
+| Team workload | Picking a worker | Updates for residents |
 |---|---|---|
-| <img src="docs/screenshots/team-workload.png" width="250" alt="Team workload: open, overdue and completed visits per support worker"> | <img src="docs/screenshots/worker-picker.png" width="250" alt="Worker picker listing the least busy worker first"> | |
+| <img src="docs/screenshots/team-workload.png" width="250" alt="Team workload: open, overdue and completed visits per support worker"> | <img src="docs/screenshots/worker-picker.png" width="250" alt="Worker picker listing the least busy worker first"> | <img src="docs/screenshots/updates.png" width="250" alt="Updates feed for residents, new items first"> |
 
 | Worker's visits | Completing a visit | Safeguarding review |
 |---|---|---|
@@ -89,6 +89,7 @@ flowchart LR
   - Android backups and device transfer are off.
   - Passwords live only in memory.
   - If your role changes on the server or your account is removed, you're signed out the next time you open the app.
+- **Updates that respect privacy.** `my_updates()` gives residents one feed of what staff have done across all their requests, again showing roles instead of names. A badge counts what's new. How far someone has read is stored on the server but can't be read through the API, so staff can't see whether a resident has looked.
 - **Fair assignment.** `worker_workload()` gives coordinators every support worker's open, overdue, high-priority and recently completed visits in one query. It runs with the caller's row-level security and returns nothing to workers or residents. The Team tab suggests who's next in line, and the worker picker lists the least busy first.
 - **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and the ViewModels with real logic (new request, assign, bulk assign, complete visit, safeguarding review, registration checks, team workload) are unit-tested against an in-memory fake.
 
@@ -100,7 +101,7 @@ flowchart LR
 | Architecture | ViewModel + StateFlow, a repository interface (`CareLinkData`) for testing |
 | Backend | Supabase: Postgres, Auth, row-level security, PL/pgSQL functions |
 | Client | supabase-kt 3.9 (Auth, PostgREST) on Ktor + OkHttp |
-| Tests | JUnit + kotlinx-coroutines-test (46 unit tests), pgTAP (47 database tests) |
+| Tests | JUnit + kotlinx-coroutines-test (51 unit tests), pgTAP (54 database tests) |
 | Build and CI | Gradle 9.8 version catalog, AGP 9.5, GitHub Actions (build, lint, unit and database tests) |
 
 ## Run it locally
@@ -174,6 +175,5 @@ scripts/       deployment safety checks: target, migrations, backup, smoke test
 
 ## Roadmap
 
-- An updates feed for residents
 - Photos or a signature when a visit is completed
 - Search across requests

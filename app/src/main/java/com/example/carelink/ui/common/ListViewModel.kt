@@ -29,13 +29,13 @@ open class ListViewModel<T>(private val load: suspend () -> List<T>) : ViewModel
 
     private var job: Job? = null
 
-    /** [pulled] = the user pulled to refresh, so show the pull indicator. */
-    fun refresh(pulled: Boolean = false) {
-        if (job?.isActive == true) return
-        job = viewModelScope.launch {
+    /** [pulled] = the user pulled to refresh, so show the pull indicator. Returns the running load. */
+    fun refresh(pulled: Boolean = false): Job {
+        job?.takeIf { it.isActive }?.let { return it }
+        return viewModelScope.launch {
             if (pulled) _state.update { it.copy(refreshing = true) }
             val items = load()
             _state.value = ListState(items = items, loading = false, refreshing = false)
-        }
+        }.also { job = it }
     }
 }
