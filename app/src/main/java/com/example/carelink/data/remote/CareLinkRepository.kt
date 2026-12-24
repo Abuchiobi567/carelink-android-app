@@ -25,7 +25,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.ExperimentalTime
@@ -434,8 +436,8 @@ class CareLinkRepository(private val client: SupabaseClient) : CareLinkData {
         }
     }
 
-    override suspend fun markUpdatesSeen(lastId: Long): Boolean = guard(false) {
-        client.postgrest.rpc("mark_updates_seen", buildJsonObject { put("p_last_id", lastId) })
+    override suspend fun markUpdatesSeen(ids: List<Long>): Boolean = guard(false) {
+        client.postgrest.rpc("mark_updates_seen", buildJsonObject { put("p_ids", JsonArray(ids.map(::JsonPrimitive))) })
         true
     }
 

@@ -89,7 +89,7 @@ flowchart LR
   - Android backups and device transfer are off.
   - Passwords live only in memory.
   - If your role changes on the server or your account is removed, you're signed out the next time you open the app.
-- **Updates that respect privacy.** `my_updates()` gives residents one feed of what staff have done across all their requests, again showing roles instead of names. A badge counts what's new. How far someone has read is stored on the server but can't be read through the API, so staff can't see whether a resident has looked.
+- **Updates that respect privacy.** `my_updates()` gives residents one feed of what staff have done across all their requests, again showing roles instead of names. A badge counts what's new. What someone has read is stored on the server but can't be read through the API, so staff can't see whether a resident has looked.
 - **Fair assignment.** `worker_workload()` gives coordinators every support worker's open, overdue, high-priority and recently completed visits in one query. It runs with the caller's row-level security and returns nothing to workers or residents. The Team tab suggests who's next in line, and the worker picker lists the least busy first.
 - **Screen state in ViewModels.** Forms survive rotation, lists refresh when you come back to them and support pull-to-refresh, and the ViewModels with real logic (new request, assign, bulk assign, complete visit, safeguarding review, registration checks, team workload) are unit-tested against an in-memory fake.
 
@@ -101,7 +101,7 @@ flowchart LR
 | Architecture | ViewModel + StateFlow, a repository interface (`CareLinkData`) for testing |
 | Backend | Supabase: Postgres, Auth, row-level security, PL/pgSQL functions |
 | Client | supabase-kt 3.9 (Auth, PostgREST) on Ktor + OkHttp |
-| Tests | JUnit + kotlinx-coroutines-test (51 unit tests), pgTAP (54 database tests) |
+| Tests | JUnit + kotlinx-coroutines-test (52 unit tests), pgTAP (55 database tests) |
 | Build and CI | Gradle 9.8 version catalog, AGP 9.5, GitHub Actions (build, lint, unit and database tests) |
 
 ## Run it locally

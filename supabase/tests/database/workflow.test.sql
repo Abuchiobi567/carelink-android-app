@@ -4,7 +4,7 @@
 -- without supabase/seed.sql loaded.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(54);
+select plan(55);
 
 -- ---------------------------------------------------------------- users
 -- signing up creates a RESIDENT profile; staff roles are then granted by
@@ -213,13 +213,21 @@ select is(
     where action = 'SUBMIT' or actor not in ('A care coordinator', 'A support worker', 'A safeguarding reviewer')), 0,
   'the feed skips the resident''s own steps and names roles, not people'
 );
-select max(id) as newest, min(id) as oldest from public.my_updates() \gset
-select public.mark_updates_seen(:newest - 1);
-select public.mark_updates_seen(:oldest);
-select results_eq(
-  'select id from public.my_updates() where is_new', array[:newest]::bigint[],
-  'only later updates stay new, and marking never goes backwards'
+select max(id) as newest, count(*) as total from public.my_updates() \gset
+select public.mark_updates_seen(array[:newest]::bigint[]);
+select public.mark_updates_seen(array[:newest]::bigint[]);
+select ok(
+  (select count(*) = :total - 1 and max(id) < :newest from public.my_updates() where is_new),
+  'only what was shown is read: an update with a lower id stays new'
 );
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+select public.mark_updates_seen(array[:newest]::bigint[]);
+reset role;
+select is(
+  (select count(*)::int from public.update_reads where user_id = '22222222-2222-2222-2222-222222222222'), 0,
+  'marking someone else''s update does nothing'
+);
+set local role authenticated;
 select throws_ok('select * from public.update_reads', '42501', null, 'nobody can read what others have seen');
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
 

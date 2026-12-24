@@ -20,5 +20,5 @@ rpc() { call -X POST -H 'Content-Type: application/json' -d "$2" "$SUPABASE_URL/
 check "strangers can't call transition_request" 401 "$(rpc transition_request '{"p_request_id":0,"p_action":"SUBMIT"}')"
 check "strangers can't call request_activity" 401 "$(rpc request_activity '{"p_request_id":0}')"
 check "strangers can't call my_updates" 401 "$(rpc my_updates '{}')"
-check "strangers can't call mark_updates_seen" 401 "$(rpc mark_updates_seen '{"p_last_id":0}')"
+check "strangers can't call mark_updates_seen" 401 "$(rpc mark_updates_seen '{"p_ids":[0]}')"
 check "strangers can't call worker_workload" 401 "$(rpc worker_workload '{}')"

@@ -67,7 +67,7 @@ class FakeCareLinkData : CareLinkData {
     override suspend fun activityFor(requestId: Long): List<ActivityEntry> = emptyList()
     var updates = listOf<ResidentUpdate>()
     override suspend fun myUpdates(): List<ResidentUpdate> = updates
-    override suspend fun markUpdatesSeen(lastId: Long) = record("markUpdatesSeen $lastId")
+    override suspend fun markUpdatesSeen(ids: List<Long>) = record("markUpdatesSeen $ids")
     var loads = listOf<WorkerLoad>()
     override suspend fun workload(): List<WorkerLoad> = loads
 

@@ -58,7 +58,7 @@ interface CareLinkData {
 
     /** What staff have done across the signed-in resident's requests, newest first. */
     suspend fun myUpdates(): List<ResidentUpdate>
-    suspend fun markUpdatesSeen(lastId: Long): Boolean
+    suspend fun markUpdatesSeen(ids: List<Long>): Boolean
 
     /** Every support worker's load, busiest first (coordinators and reviewers only). */
     suspend fun workload(): List<WorkerLoad>

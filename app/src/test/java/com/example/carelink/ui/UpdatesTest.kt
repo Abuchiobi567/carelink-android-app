@@ -27,9 +27,9 @@ class UpdatesTest {
     }
 
     @Test
-    fun `opening the list marks the newest shown as seen and clears the badge, but keeps them highlighted`() {
+    fun `opening the list marks what it shows as seen and clears the badge, but keeps them highlighted`() {
         vm.open()
-        assertEquals(listOf("markUpdatesSeen 9"), data.calls)
+        assertEquals(listOf("markUpdatesSeen [9, 7]"), data.calls)
         assertEquals(0, vm.unseen.value)
         assertEquals(2, vm.state.value.items.count { it.isNew })
     }
@@ -40,6 +40,17 @@ class UpdatesTest {
         data.updates = listOf(update(12, true), update(9, false))
         vm.refresh()
         assertEquals(1, vm.unseen.value)
+    }
+
+    @Test
+    fun `an update that was saved late still counts, though newer ones were seen`() {
+        vm.open()
+        data.updates = listOf(update(9, false), update(8, true), update(7, false))
+        vm.refresh()
+        assertEquals(1, vm.unseen.value)
+        vm.open()
+        assertEquals("markUpdatesSeen [8]", data.calls.last())
+        assertEquals(0, vm.unseen.value)
     }
 
     @Test

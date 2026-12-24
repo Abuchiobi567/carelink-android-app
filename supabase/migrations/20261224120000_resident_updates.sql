@@ -1,10 +1,13 @@
 -- Updates feed: what staff have done across all of a resident's own requests.
 
--- How far each person has read. App users can't touch the table directly, so
--- staff can't see when a resident last looked.
+-- Which updates each person has been shown. One row per update, not a "read up
+-- to id N" marker: ids are handed out before commit, so a lower id can appear
+-- after a higher one was read, and a marker would hide it for good. App users
+-- can't touch the table directly, so staff can't see whether a resident looked.
 create table public.update_reads (
-  user_id      uuid primary key references public.profiles (id) on delete cascade,
-  last_seen_id bigint not null
+  user_id  uuid   not null references public.profiles (id) on delete cascade,
+  audit_id bigint not null references public.audit_log (id) on delete cascade,
+  primary key (user_id, audit_id)
 );
 alter table public.update_reads enable row level security;
 revoke all on public.update_reads from anon, authenticated;
@@ -25,7 +28,7 @@ as $$
            when 'SAFEGUARDING_REVIEWER' then 'A safeguarding reviewer'
            else 'CareLink'
          end,
-         a.id > coalesce((select u.last_seen_id from public.update_reads u where u.user_id = auth.uid()), 0)
+         not exists (select 1 from public.update_reads u where u.user_id = auth.uid() and u.audit_id = a.id)
     from public.audit_log a
     join public.welfare_requests r on r.id = a.request_id
     left join public.profiles p on p.id = a.actor_id
@@ -35,17 +38,21 @@ as $$
    limit least(greatest(p_limit, 1), 200)
 $$;
 
--- The app sends the newest id it has shown, not "now", so an update that
--- arrives while the list is open still counts as new. Never moves backwards.
-create function public.mark_updates_seen(p_last_id bigint)
+-- The app sends the ids it has shown; ids that aren't the caller's own updates
+-- are ignored.
+create function public.mark_updates_seen(p_ids bigint[])
 returns void
 language sql security definer set search_path = ''
 as $$
-  insert into public.update_reads as u (user_id, last_seen_id)
-  select p.id, p_last_id from public.profiles p where p.id = auth.uid()
-  on conflict (user_id) do update
-    set last_seen_id = greatest(u.last_seen_id, excluded.last_seen_id)
+  insert into public.update_reads (user_id, audit_id)
+  select auth.uid(), a.id
+    from public.audit_log a
+    join public.welfare_requests r on r.id = a.request_id
+   where a.id = any (p_ids)
+     and r.resident_id = auth.uid()
+     and a.actor_id is distinct from auth.uid()
+  on conflict do nothing
 $$;
 
-revoke all on function public.my_updates(int), public.mark_updates_seen(bigint) from public, anon;
-grant execute on function public.my_updates(int), public.mark_updates_seen(bigint) to authenticated;
+revoke all on function public.my_updates(int), public.mark_updates_seen(bigint[]) from public, anon;
+grant execute on function public.my_updates(int), public.mark_updates_seen(bigint[]) to authenticated;

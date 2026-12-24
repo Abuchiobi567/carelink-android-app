@@ -41,16 +41,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Shared by the Updates screen and the badge on its tab. */
 class UpdatesViewModel(private val data: CareLinkData) : ListViewModel<ResidentUpdate>(data::myUpdates) {
 
-    private val seenUpTo = MutableStateFlow(0L)
+    private val seen = MutableStateFlow(emptySet<Long>())
 
     /** For the badge. Items keep their "new" look on screen after this drops to 0. */
-    val unseen: StateFlow<Int> = combine(state, seenUpTo) { list, seen ->
-        list.items.count { it.isNew && it.id > seen }
+    val unseen: StateFlow<Int> = combine(state, seen) { list, seen ->
+        list.items.count { it.isNew && it.id !in seen }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     /** The resident is looking at the list: load it, then mark what it shows as seen. */
@@ -58,8 +59,8 @@ class UpdatesViewModel(private val data: CareLinkData) : ListViewModel<ResidentU
         val load = refresh(pulled)
         viewModelScope.launch {
             load.join()
-            val newest = state.value.items.filter { it.isNew }.maxOfOrNull { it.id } ?: return@launch
-            if (newest > seenUpTo.value && data.markUpdatesSeen(newest)) seenUpTo.value = newest
+            val shown = state.value.items.filter { it.isNew && it.id !in seen.value }.map { it.id }
+            if (shown.isNotEmpty() && data.markUpdatesSeen(shown)) seen.update { it + shown }
         }
     }
 }
