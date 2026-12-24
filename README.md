@@ -101,7 +101,7 @@ flowchart LR
 | Architecture | ViewModel + StateFlow, a repository interface (`CareLinkData`) for testing |
 | Backend | Supabase: Postgres, Auth, row-level security, PL/pgSQL functions |
 | Client | supabase-kt 3.9 (Auth, PostgREST) on Ktor + OkHttp |
-| Tests | JUnit + kotlinx-coroutines-test (52 unit tests), pgTAP (55 database tests) |
+| Tests | JUnit + kotlinx-coroutines-test (53 unit tests), pgTAP (55 database tests) |
 | Build and CI | Gradle 9.8 version catalog, AGP 9.5, GitHub Actions (build, lint, unit and database tests) |
 
 ## Run it locally

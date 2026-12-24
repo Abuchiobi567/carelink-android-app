@@ -4,6 +4,7 @@ import com.example.carelink.data.models.ResidentUpdate
 import com.example.carelink.testing.FakeCareLinkData
 import com.example.carelink.testing.MainDispatcherRule
 import com.example.carelink.ui.resident.UpdatesViewModel
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,43 +28,51 @@ class UpdatesTest {
     }
 
     @Test
-    fun `opening the list marks what it shows as seen and clears the badge, but keeps them highlighted`() {
-        vm.open()
+    fun `opening the list marks what it shows as seen and clears the badge, but keeps them highlighted`() = runTest {
+        vm.open { true }
         assertEquals(listOf("markUpdatesSeen [9, 7]"), data.calls)
         assertEquals(0, vm.unseen.value)
         assertEquals(2, vm.state.value.items.count { it.isNew })
     }
 
     @Test
-    fun `an update that arrives afterwards counts again`() {
-        vm.open()
+    fun `an update that arrives afterwards counts again`() = runTest {
+        vm.open { true }
         data.updates = listOf(update(12, true), update(9, false))
         vm.refresh()
         assertEquals(1, vm.unseen.value)
     }
 
     @Test
-    fun `an update that was saved late still counts, though newer ones were seen`() {
-        vm.open()
+    fun `an update that was saved late still counts, though newer ones were seen`() = runTest {
+        vm.open { true }
         data.updates = listOf(update(9, false), update(8, true), update(7, false))
         vm.refresh()
         assertEquals(1, vm.unseen.value)
-        vm.open()
+        vm.open { true }
         assertEquals("markUpdatesSeen [8]", data.calls.last())
         assertEquals(0, vm.unseen.value)
     }
 
     @Test
-    fun `the badge stays if the server could not save it`() {
-        data.succeed = false
-        vm.open()
+    fun `leaving before the list arrives marks nothing as seen`() = runTest {
+        vm.open { false }
+        assertEquals(3, vm.state.value.items.size)
+        assertTrue(data.calls.isEmpty())
         assertEquals(2, vm.unseen.value)
     }
 
     @Test
-    fun `nothing is saved when nothing is new`() {
+    fun `the badge stays if the server could not save it`() = runTest {
+        data.succeed = false
+        vm.open { true }
+        assertEquals(2, vm.unseen.value)
+    }
+
+    @Test
+    fun `nothing is saved when nothing is new`() = runTest {
         data.updates = listOf(update(3, false))
-        vm.open()
+        vm.open { true }
         assertEquals(1, vm.state.value.items.size)
         assertTrue(data.calls.isEmpty())
     }
